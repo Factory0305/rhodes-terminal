@@ -149,6 +149,7 @@ function normalizeOperators(rows){
       voices: splitBar(col(r, '보이스', 'voice', 'voices')),
       lines: splitBar(col(r, '대사', 'lines', 'line')),
       color: col(r, '색상', 'color') || PALETTE[i % PALETTE.length],
+      feet: (() => { const v = col(r, '발', '발위치', 'feet').match(/[\d.]+/g); return v && v.length >= 2 ? v.slice(0, 2).map(Number) : null; })(),
       face: (() => { const v = col(r, '얼굴', '얼굴위치', 'face').match(/[\d.]+/g); return v && v.length >= 2 ? v.map(Number) : null; })(),
       rarity: (() => { const v = col(r, '성급', '레어도', 'rarity', '등급'); const st = (v.match(/[★☆]/g) || []).length; const n = st || parseInt(v, 10); return n >= 1 && n <= 6 ? n : 0; })(),
     };
@@ -269,13 +270,14 @@ function tickClock(){
 const FACE_DEFAULT = (CFG.FACE_DEFAULT || [55, 20, 6]);
 function faceHTML(o, cls, ax, ay, fw, fh){
   const f = o && o.face ? [o.face[0], o.face[1], o.face[2] || FACE_DEFAULT[2]] : FACE_DEFAULT;
-  return `<img class="ff ${cls || ''}" src="${esc((o && o.img) || PLACEHOLDER)}" alt="" data-f="${f.join(',')}" data-a="${ax},${ay},${fw},${fh || 0}" onload="RI_FACE(this)" onerror="this.onerror=null;this.src='${PLACEHOLDER}'">`;
+  return `<img class="ff ${cls || ''}" src="${esc((o && o.img) || PLACEHOLDER)}" alt="" data-f="${f.join(',')}"${o && o.feet ? ` data-b="${o.feet.join(',')}"` : ''} data-a="${ax},${ay},${fw},${fh || 0}" onload="RI_FACE(this)" onerror="this.onerror=null;this.src='${PLACEHOLDER}'">`;
 }
 function faceFit(img){
   const box = img.parentElement; if (!box || !img.naturalWidth) return;
   const W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
   if (/silhouette\.svg$/.test(img.src)) { Object.assign(img.style, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', objectFit: 'contain', objectPosition: '50% 100%', maxWidth: 'none' }); return; }
   const [fx, fy, fs] = img.dataset.f.split(',').map(Number), [ax, ay, fw, fh] = img.dataset.a.split(',').map(Number);
+  if (img.classList.contains('body-fit')) return bodyFit(img, W, H, fx, fy, fs);
   const face = Math.min(fw * W, fh ? fh * H : Infinity);           // 얼굴 폭(px)
   const iw = face / (fs / 100), ih = iw * img.naturalHeight / img.naturalWidth;
   Object.assign(img.style, { position: 'absolute', width: iw + 'px', height: ih + 'px', maxWidth: 'none', objectFit: 'fill',
@@ -287,6 +289,23 @@ function faceFit(img){
     if (h <= H * .96) img.style.top = ((H - h) / 2 - top) + 'px';
     else { const t = Math.min(H * .03 - top, Math.max(H * .97 - bb.y1 * ih, ay * H - fy / 100 * ih)); img.style.top = t + 'px'; }
   });
+}
+/* 전신 맞춤(개인실): 머리 크기는 모두 같게, 머리끝~발끝 몸 전체가 칸 가운데에 서도록.
+   얼굴 폭 fs ≈ 눈~턱 거리 × 2.15 → 머리끝 ≈ 눈 - 1.5×(눈~턱). 발 위치는 시트 '발' 칸(없으면 그림에서 추정) */
+function bodyFit(img, W, H, fx, fy, fs){
+  const c = fs / 2.15;                                  // 눈~턱 거리(그림 대비 %)
+  const K = H * .92 / 25;                               // 칸 안에서 눈~턱 거리(px) — 모두 같음 (키 큰 체형도 칸에 다 들어오게)
+  const S = K / c, iw = S * 100, ih = iw * img.naturalHeight / img.naturalWidth;
+  const place = (feetX, feetY) => {
+    const head = fy - 1.5 * c, bodyH = (feetY - head) * S;
+    const top = bodyH <= H * .96 ? (H - bodyH) / 2 - head * S : H * .02 - head * S;
+    const cx = (fx + feetX) / 2;
+    Object.assign(img.style, { position: 'absolute', width: iw + 'px', height: ih + 'px', maxWidth: 'none', objectFit: 'fill', left: (W / 2 - cx * S) + 'px', top: top + 'px' });
+  };
+  const b = (img.dataset.b || '').split(',').map(Number);
+  if (b.length === 2 && b.every(n => n > 0)) return place(b[0], b[1]);
+  place(fx, Math.min(99, fy + 21 * c));                 // 임시: 보통 체형으로 추정
+  imgBBox(img.src).then(bb => { if (bb && img.isConnected) place(fx, Math.min(bb.y1 * 100, fy + 26 * c)); });
 }
 /* 그림에서 실제로 그려진 부분(투명하지 않은 영역)의 위·아래 비율. 이미지 서버가 허용할 때만 계산, 아니면 얼굴 기준 유지 */
 const BBOX = {};
@@ -1765,7 +1784,7 @@ function openRoom(i){
   m.className = 'room-modal';
   m.innerHTML = `
     <div class="room-card">
-      <div class="pic room-pic">${faceHTML(o, 'v-center', 0.5, 0.15, 0.3, 0.075)}</div>
+      <div class="pic room-pic">${faceHTML(o, 'body-fit', 0.5, 0.15, 0.3, 0.075)}</div>
       <div class="info">
         <small>${esc(o.en || 'OPERATOR')}</small>
         <h3>${esc(o.name)}</h3>
