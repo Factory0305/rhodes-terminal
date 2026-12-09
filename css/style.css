@@ -1347,3 +1347,14 @@ img.ff{position:absolute;max-width:none}
 .dk-d{flex:1;min-width:160px;font-size:12.5px;color:#cfdbe3}
 .dk-p{font:12px var(--f-en);letter-spacing:.08em;color:#8fb5cc}
 @media (max-width:520px){ .dk-d{flex-basis:100%} }
+
+.dock{gap:10px 18px}
+.dk-cur,.dk-next{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dk-cur{flex:1;min-width:0}
+.dk-cur b,.dk-next b{font-size:20px;font-weight:900}
+.dk-cur i,.dk-next i{font:12px var(--f-en);letter-spacing:.2em;color:#8fb5cc;font-style:normal}
+.dk-next{padding-left:16px;border-left:1px solid rgba(255,255,255,.18)}
+.dk-next b{font-size:17px;color:#bfe6f7}
+.dk-next .dk-k small{color:#ffcf1f}
+@media (max-width:760px){ .dk-next{padding-left:0;border-left:0;border-top:1px solid rgba(255,255,255,.18);padding-top:8px;width:100%} }
+.dk-cur .dk-d{flex:1 1 240px}

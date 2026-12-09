@@ -1189,7 +1189,6 @@ function renderMap(body){
     info.innerHTML = `
       <div class="tag">${esc(rm.en || '')}</div>
       <h3>${esc(rm.name)}</h3>
-      <div class="map-desc">${(rm.desc || '').split(/\n+/).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}</div>
       ${g ? `<div class="zone-duty ${done ? 'done' : duty ? '' : 'free'}"><small>${duty ? '오늘의 일일 업무' : '시설 미니게임 · 연습'}</small><b>${esc(SHIP_GAMES[g].name)}</b><span>${esc(SHIP_GAMES[g].goal)}</span>
         <button class="btn" id="zoneGo">${done ? '다시 하기 (보상 받음)' : duty ? `업무 시작 · ${SHIP_GAMES[g].reward} LMD` : '연습하기 (보상 없음)'}</button></div>` : isElevator(rm) ? '<p class="ev-note">엘리베이터에는 업무가 없어요.</p>' : ''}
       ${links ? `<div class="map-links">${links}</div>` : ''}
@@ -1863,22 +1862,33 @@ function todayWeather(){
   if (Number.isFinite(w.lo) && Number.isFinite(w.hi)) temp = Math.round(w.lo + r() * (w.hi - w.lo));
   return Object.assign({}, w, { temp });
 }
-/* 다음 정박 구역: 달마다 바뀜 (시트 '정박지' 탭) */
+/* 정박 구역: 달마다 바뀜 (시트 '정박지' 탭). 현재 = 이번 달, 다음 = 다음 달. 연속 두 달이 같은 곳이 되지 않게 기준 달부터 차례로 계산 */
+function dockIndex(y, m){
+  const L = DB.dock.length; if (!L) return -1;
+  const raw = (yy, mm) => Math.floor(rng('dock|' + yy + '-' + mm)() * L);
+  let yy = 2026, mm = 1, prev = -1, cur = -1;
+  const target = y * 12 + m;
+  if (target < yy * 12 + mm){ yy = y; mm = m; }
+  while (yy * 12 + mm <= target){
+    cur = raw(yy, mm); if (L > 1 && cur === prev) cur = (cur + 1) % L;
+    prev = cur; mm++; if (mm > 12){ mm = 1; yy++; }
+  }
+  return cur;
+}
 function renderDock(){
   const el = $('#dock'); if (!el) return;
   const L = DB.dock; if (!L.length){ el.hidden = true; return; }
-  const ym = `${TODAY.y}-${TODAY.m}`, r = rng('dock|' + ym);
-  let i = Math.floor(r() * L.length);
-  // 지난달과 같은 곳이면 한 칸 옮기기
-  const pm = TODAY.m === 1 ? `${TODAY.y - 1}-12` : `${TODAY.y}-${TODAY.m - 1}`, pi = Math.floor(rng('dock|' + pm)() * L.length);
-  if (L.length > 1 && i === pi) i = (i + 1) % L.length;
-  const d = L[i], lastDay = new Date(TODAY.y, TODAY.m, 0).getDate();
+  const y = TODAY.y, m = TODAY.m, ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  const now = L[dockIndex(y, m)], next = L[dockIndex(ny, nm)];
+  const lastDay = new Date(y, m, 0).getDate(), Y = CFG.YEAR || 1102;
   el.hidden = false;
   el.innerHTML = `<span class="dk-ico"><svg viewBox="0 0 24 24"><path d="M12 3v15M8 7h8M5 13a7 7 0 0 0 14 0M5 13l-2 2M19 13l2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="4" r="1.6" fill="currentColor"/></svg></span>
-    <span class="dk-k"><small>NEXT PORT</small>다음 정박 구역</span>
-    <b>${esc(d.name)}</b>${d.en ? `<i>${esc(d.en)}</i>` : ''}
-    <span class="dk-d">${esc(d.desc || '')}</span>
-    <span class="dk-p">${CFG.YEAR || 1102}.${String(TODAY.m).padStart(2, '0')} · ~${TODAY.m}/${lastDay}</span>`;
+    <div class="dk-cur"><span class="dk-k"><small>NOW DOCKED</small>현재 정박 구역</span>
+      <b>${esc(now.name)}</b>${now.en ? `<i>${esc(now.en)}</i>` : ''}<span class="dk-d">${esc(now.desc || '')}</span>
+      <span class="dk-p">~${Y}.${String(m).padStart(2, '0')}.${lastDay}</span></div>
+    <div class="dk-next"><span class="dk-k"><small>NEXT PORT</small>다음 정박 구역</span>
+      <b>${esc(next.name)}</b>${next.en ? `<i>${esc(next.en)}</i>` : ''}
+      <span class="dk-p">${ny === y ? Y : Y + 1}.${String(nm).padStart(2, '0')}.01 출항 예정</span></div>`;
 }
 
 function renderWeather(){
