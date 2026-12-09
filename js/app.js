@@ -1583,7 +1583,7 @@ function gMerge(st){
     const now = performance.now();
     const danger = bodies.some(b => now - b.born > 1500 && b.y - b.r < LINE && Math.abs(b.vy) < 1.5);
     overT = danger ? overT + 1 : 0;
-    if (overT > 90) end();
+    if (overT > 180) end();
   };
   const render = () => {
     ctx.clearRect(0, 0, W, H);
@@ -1596,7 +1596,14 @@ function gMerge(st){
     for (const b of bodies){ let r = b.r; if (b.pop){ r *= 1 + .25 * b.pop; b.pop = Math.max(0, b.pop - .08); } mergeArt(ctx, b.t, b.x, b.y, r, ITEMS[b.t]); }
     if (overT > 0){ ctx.fillStyle = `rgba(224,67,44,${Math.min(.25, overT / 360)})`; ctx.fillRect(0, 0, W, LINE); }
   };
-  const loop = () => { if (!document.body.contains(cv)){ cancelAnimationFrame(raf); return; } if (!over){ step(); step(); } render(); raf = requestAnimationFrame(loop); };
+  let last = performance.now(), acc = 0;
+  const loop = () => {
+    if (!document.body.contains(cv)){ cancelAnimationFrame(raf); return; }
+    const now = performance.now(); acc += Math.min(1000, now - last); last = now;
+    let n = 0;
+    while (acc >= 8.33 && n < 240){ if (!over) step(); acc -= 8.33; n++; }   // 120 steps/s, 화면 주사율과 무관
+    render(); raf = requestAnimationFrame(loop);
+  };
   function end(){
     over = true;
     const best = Math.max(score, lget(BEST_K, 0)); lset(BEST_K, best); $('#mBest', st).textContent = best;
