@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 1000">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3c40"/>
+      <stop offset="1" stop-color="#1c1d20"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#g)">
+    <!-- head -->
+    <ellipse cx="200" cy="120" rx="52" ry="60"/>
+    <!-- hood / hair -->
+    <path d="M140 118 C140 52 260 52 260 118 L270 170 L130 170 Z"/>
+    <!-- neck -->
+    <rect x="182" y="170" width="36" height="34"/>
+    <!-- coat -->
+    <path d="M118 210 Q200 186 282 210 L300 420 L318 720 L250 740 L200 560 L150 740 L82 720 L100 420 Z"/>
+    <!-- arms -->
+    <path d="M118 214 L86 430 L98 560 L122 556 L120 430 L140 290 Z"/>
+    <path d="M282 214 L314 430 L302 560 L278 556 L280 430 L260 290 Z"/>
+    <!-- legs -->
+    <path d="M160 700 L150 930 L186 930 L196 700 Z"/>
+    <path d="M204 700 L214 930 L250 930 L240 700 Z"/>
+    <!-- boots -->
+    <path d="M140 920 L190 920 L192 960 L128 960 Z"/>
+    <path d="M210 920 L260 920 L272 960 L208 960 Z"/>
+  </g>
+  <g fill="none" stroke="#6b6f76" stroke-width="2" opacity=".6">
+    <path d="M200 214 L200 540"/>
+    <path d="M120 330 L280 330"/>
+  </g>
+</svg>
