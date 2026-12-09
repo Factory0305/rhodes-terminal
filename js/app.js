@@ -1741,7 +1741,7 @@ function openRoom(i){
   m.className = 'room-modal';
   m.innerHTML = `
     <div class="room-card">
-      <div class="pic"><img alt=""></div>
+      <div class="pic room-pic">${faceHTML(o, '', 0.5, 0.15, 0.3, 0.075)}</div>
       <div class="info">
         <small>${esc(o.en || 'OPERATOR')}</small>
         <h3>${esc(o.name)}</h3>
@@ -1751,13 +1751,12 @@ function openRoom(i){
       </div>
       <button class="x" aria-label="닫기">✕</button>
     </div>`;
-  setImg($('img', m), o.img);
   const close = () => { m.remove(); removeEventListener('keydown', onKey); };
   const onKey = e => { if (e.key === 'Escape') close(); };
   m.onclick = e => { if (e.target === m || e.target.closest('.x')) close(); };
   addEventListener('keydown', onKey);
   document.body.appendChild(m);
-  fitImg($('img', m));
+  const fi = $('img.ff', m); if (fi && fi.complete && fi.naturalWidth) faceFit(fi);
 }
 
 /* ======================= BGM ======================= */

@@ -1358,3 +1358,6 @@ img.ff{position:absolute;max-width:none}
 .dk-next .dk-k small{color:#ffcf1f}
 @media (max-width:760px){ .dk-next{padding-left:0;border-left:0;border-top:1px solid rgba(255,255,255,.18);padding-top:8px;width:100%} }
 .dk-cur .dk-d{flex:1 1 240px}
+
+.room-card .room-pic{position:relative;overflow:hidden;align-items:stretch}
+.room-card .room-pic img.ff{max-height:none;max-width:none}
