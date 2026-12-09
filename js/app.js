@@ -128,6 +128,8 @@ function normalizeOperators(rows){
       voices: splitBar(col(r, '보이스', 'voice', 'voices')),
       lines: splitBar(col(r, '대사', 'lines', 'line')),
       color: col(r, '색상', 'color') || PALETTE[i % PALETTE.length],
+      zoom: parseZoom(col(r, '확대', 'zoom')),
+      focus: parseFocus(col(r, '초점', 'focus', '위치')),
     };
   }).filter(Boolean);
 }
@@ -232,6 +234,16 @@ function tickClock(){
   $('#clock').textContent = `${t.hh}:${t.mi}:${t.ss}`;
 }
 
+function parseZoom(v){ const n = parseFloat(String(v || '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? Math.min(6, Math.max(0.3, n)) : 1; }
+function parseFocus(v){
+  const m = String(v || '').match(/(-?\d+(?:\.\d+)?)\D+(-?\d+(?:\.\d+)?)/);
+  return m ? { x: Math.min(100, Math.max(0, +m[1])), y: Math.min(100, Math.max(0, +m[2])) } : { x: 50, y: 35 };
+}
+/* 전신 이미지 확대: 초점(이미지 안의 %)을 기준으로 확대 */
+function frameImg(img, op){
+  img.style.scale = op.zoom || 1;
+  img.style.transformOrigin = `${op.focus.x}% ${op.focus.y}%`;
+}
 function setImg(img, src){
   img.onerror = () => { img.onerror = null; img.src = PLACEHOLDER; };
   img.src = src || PLACEHOLDER;
@@ -243,13 +255,14 @@ function renderHome(){
   $('#miniDay').textContent = pad(t.d);
   $('#pageDate').textContent = `${disp(t.m, t.d)} ${DOW_EN[t.dow]}`;
 
-  ASSIST = assistantFor(t.y, t.m, t.d);
+  ASSIST = ADJUST.op() || assistantFor(t.y, t.m, t.d);
   const fig = $('#assistFigure');
   if (ASSIST){
     fig.classList.add('loading');
     const img = $('#assistImg');
     img.onload = () => fig.classList.remove('loading');
     setImg(img, ASSIST.img);
+    frameImg(img, ASSIST);
     img.alt = ASSIST.name;
     $('#assistName').textContent = ASSIST.name;
     $('#assistClass').textContent = ASSIST.cls || 'OPERATOR';
@@ -919,6 +932,7 @@ function openRoom(i){
       <button class="x" aria-label="닫기">✕</button>
     </div>`;
   setImg($('img', m), o.img);
+  frameImg($('img', m), o);
   const close = () => { m.remove(); removeEventListener('keydown', onKey); };
   const onKey = e => { if (e.key === 'Escape') close(); };
   m.onclick = e => { if (e.target === m || e.target.closest('.x')) close(); };
@@ -1006,6 +1020,65 @@ const BGM = (() => {
   };
 })();
 
+/* ======================= 이미지 조정 모드 (?adjust) ======================= */
+const ADJUST = (() => {
+  const qs = new URLSearchParams(location.search);
+  const on = qs.has('adjust');
+  let name = qs.get('adjust') || '';
+  return {
+    on,
+    op(){ return on && name ? DB.ops.find(o => o.name === name) || null : null; },
+    init(){
+      if (!on || !ASSIST) return;
+      const op = ASSIST, img = $('#assistImg'), fig = $('#assistFigure');
+      const panel = document.createElement('div');
+      panel.className = 'adj';
+      panel.innerHTML = `
+        <div class="adj-h"><b>전신 이미지 조정</b><small>ADJUST MODE</small></div>
+        <label>오퍼레이터 <select id="adjOp">${DB.ops.map(o => `<option ${o.name === op.name ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></label>
+        <div class="adj-row">확대 <button type="button" data-z="-0.1">−</button><b id="adjZ"></b><button type="button" data-z="0.1">+</button></div>
+        <div class="adj-row">초점 <b id="adjF"></b></div>
+        <p>이미지를 <b>끌면</b> 위치가, <b>마우스 휠</b>(또는 −/+)로 확대가 바뀌어요.</p>
+        <div class="adj-out"><span>확대</span><code id="adjOutZ"></code><span>초점</span><code id="adjOutF"></code></div>
+        <button type="button" class="btn" id="adjCopy">두 칸 값 복사</button>
+        <p class="adj-note">시트 '오퍼레이터' 탭에서 이 오퍼레이터의 <b>확대</b> 칸을 선택하고 붙여 넣으면 <b>확대·초점</b> 두 칸이 한 번에 채워져요.</p>`;
+      document.body.appendChild(panel);
+      const r1 = v => Math.round(v * 10) / 10;
+      const show = () => {
+        frameImg(img, op);
+        $('#adjZ').textContent = op.zoom.toFixed(1);
+        $('#adjF').textContent = `${r1(op.focus.x)} ${r1(op.focus.y)}`;
+        $('#adjOutZ').textContent = op.zoom.toFixed(1);
+        $('#adjOutF').textContent = `${r1(op.focus.x)} ${r1(op.focus.y)}`;
+      };
+      const zoomBy = d => { op.zoom = Math.min(6, Math.max(0.3, r1(op.zoom + d))); show(); };
+      panel.querySelectorAll('[data-z]').forEach(b => b.onclick = () => zoomBy(+b.dataset.z));
+      $('#adjOp').onchange = e => { const u = new URL(location.href); u.searchParams.set('adjust', e.target.value); location.href = u.href; };
+      $('#adjCopy').onclick = async () => {
+        const text = `${op.zoom.toFixed(1)}\t${r1(op.focus.x)} ${r1(op.focus.y)}`;
+        try { await navigator.clipboard.writeText(text); $('#adjCopy').textContent = '복사했어요 ✓'; }
+        catch (e){ prompt('아래 값을 복사하세요', text); }
+        setTimeout(() => $('#adjCopy').textContent = '두 칸 값 복사', 1500);
+      };
+      fig.classList.add('adjusting');
+      fig.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 0.1 : -0.1); }, { passive: false });
+      fig.addEventListener('pointerdown', e => {
+        e.preventDefault(); fig.setPointerCapture(e.pointerId);
+        let lx = e.clientX, ly = e.clientY;
+        const move = ev => {
+          const w = img.offsetWidth, h = img.offsetHeight, k = Math.max(0.05, op.zoom - 1);
+          op.focus.x = Math.min(100, Math.max(0, op.focus.x - (ev.clientX - lx) / (w * k) * 100));
+          op.focus.y = Math.min(100, Math.max(0, op.focus.y - (ev.clientY - ly) / (h * k) * 100));
+          lx = ev.clientX; ly = ev.clientY; show();
+        };
+        const up = () => { fig.removeEventListener('pointermove', move); fig.removeEventListener('pointerup', up); };
+        fig.addEventListener('pointermove', move); fig.addEventListener('pointerup', up);
+      });
+      show();
+    },
+  };
+})();
+
 /* ======================= BOOT ======================= */
 async function boot(){
   document.title = `${CFG.SITE_TITLE} · TERMINAL`;
@@ -1045,13 +1118,14 @@ async function boot(){
     tickClock(); setInterval(tickClock, 1000);
     renderHome();
     route();
+    ADJUST.init();
     if (withVoice && CFG.BGM_AUTOPLAY) BGM.play();
     if (withVoice && ASSIST) playVoice(0);
   };
 
   let skip = !CFG.SHOW_SPLASH;
   try { if (sessionStorage.getItem('ri_started')) skip = true; } catch (e){}
-  if (location.hash.length > 2) skip = true;
+  if (location.hash.length > 2 || ADJUST.on) skip = true;
 
   if (skip){ $('#splash').remove(); enter(false); }
   else {
@@ -1065,7 +1139,7 @@ async function boot(){
   }
 
   const fig = $('#assistFigure');
-  fig.onclick = () => talk(false);
+  fig.onclick = () => { if (!ADJUST.on) talk(false); };
   fig.onkeydown = e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); talk(false); } };
   addEventListener('hashchange', route);
 }

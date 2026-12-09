@@ -155,9 +155,12 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   filter:drop-shadow(0 18px 24px rgba(0,0,0,.25));
   transform-origin:50% 100%;transition:transform .3s;
 }
-.assist-figure:hover img{transform:translateY(-4px)}
+.assist-figure:hover img{translate:0 -4px}
+.assist-figure.adjusting{cursor:move;touch-action:none;outline:2px dashed var(--cyan);outline-offset:-2px}
+.assist-figure.adjusting img{transition:none}
+.assist-figure.adjusting:hover img{translate:none}
 .assist-figure.bump img{animation:bump .45s ease}
-@keyframes bump{30%{transform:translateY(-14px) scale(1.01)}100%{transform:none}}
+@keyframes bump{30%{translate:0 -14px}100%{translate:0 0}}
 .assist-figure.loading img{opacity:0}
 .assist-tag{
   position:absolute;right:4%;top:14%;display:flex;flex-direction:column;align-items:flex-end;
@@ -527,6 +530,23 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 }
 .room-card .pic{background:linear-gradient(180deg,#d9dce0,#b9bdc3);height:340px;display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
 .room-card .pic img{max-height:100%;max-width:100%;object-fit:contain}
+.adj{position:fixed;right:16px;bottom:16px;z-index:70;width:300px;background:var(--panel);color:#fff;padding:16px 18px;
+  display:flex;flex-direction:column;gap:10px;font-size:13px;box-shadow:0 12px 30px rgba(0,0,0,.35);
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.adj-h{display:flex;align-items:baseline;gap:8px;border-bottom:2px solid var(--cyan);padding-bottom:6px}
+.adj-h b{font-weight:900;font-size:15px}
+.adj-h small{font:10px var(--f-en);letter-spacing:.25em;color:#9ba0a8}
+.adj select{margin-left:8px;font:inherit;padding:4px 6px}
+.adj-row{display:flex;align-items:center;gap:8px}
+.adj-row button{width:30px;height:30px;background:#fff;color:var(--ink);font-weight:900;font-size:16px}
+.adj-row b{min-width:46px;text-align:center;font:500 18px var(--f-en);color:var(--accent)}
+.adj p{color:#aeb3ba;line-height:1.5}
+.adj p b{color:#fff}
+.adj-out{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;background:rgba(255,255,255,.06);padding:8px 10px}
+.adj-out span{color:#9ba0a8}
+.adj-out code{font:14px var(--f-en);color:#fff}
+.adj .btn{background:var(--cyan);color:var(--ink);justify-content:center}
+.adj-note{font-size:11px}
 .room-card .info{padding:24px 26px}
 .room-card .info small{font:11px var(--f-en);letter-spacing:.3em;color:var(--mute)}
 .room-card .info h3{font-size:28px;font-weight:900;margin:2px 0 4px}
