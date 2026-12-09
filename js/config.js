@@ -42,9 +42,9 @@ window.RI_CONFIG = {
   SHEET_TIMEZONE: 'America/Los_Angeles',
 
   /* ---------- BGM ----------
-     곡 목록은 아래 BGM 시트의 'BGM' 탭(제목, 주소)에서 관리합니다. 못 읽으면 data/bgm.csv 를 읽습니다.
+     곡 목록은 데이터 시트의 'BGM' 탭(제목, 주소)에서 관리합니다. 못 읽으면 data/bgm.csv 를 읽습니다.
      주소에는 mp3/ogg 같은 음원 파일 주소, 또는 유튜브 링크를 넣을 수 있습니다. */
-  BGM_SHEET_ID: '1XScSi9TrxRbBj5oYtnGZfsVLTKWqc7PXwNkxn25_WnE',
+  BGM_SHEET_ID: '',   // 비워 두면 위 데이터 시트의 'BGM' 탭을 읽습니다
   BGM_AUTOPLAY: true,   // START 를 누르면 BGM 자동 재생 (브라우저 정책상 START 화면을 건너뛰면 직접 눌러야 재생)
   BGM_VOLUME: 40,       // 처음 볼륨 (0~100). 방문자가 바꾼 볼륨은 그 브라우저에 기억됩니다.
   BGM_SHUFFLE: false,   // 다음 곡을 랜덤으로
@@ -70,6 +70,9 @@ window.RI_CONFIG = {
   // 상점: 방문자에게 매일 주는 용돈(LMD). 구매 기록은 그 브라우저에만 남고 다음 날 초기화됩니다.
   SHOP_NAME: '클로저의 상시 편의점',
   SHOP_DAILY_LMD: 100,
+
+  // 헤드헌팅 확률(%) — 성급별
+  GACHA_RATES: { 6: 2, 5: 8, 4: 50, 3: 40 },
 
   // 처음 접속 시 START 화면 보여주기
   SHOW_SPLASH: true,

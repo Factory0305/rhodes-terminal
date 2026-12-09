@@ -149,6 +149,7 @@ function normalizeOperators(rows){
       voices: splitBar(col(r, '보이스', 'voice', 'voices')),
       lines: splitBar(col(r, '대사', 'lines', 'line')),
       color: col(r, '색상', 'color') || PALETTE[i % PALETTE.length],
+      rarity: (() => { const v = col(r, '성급', '레어도', 'rarity', '등급'); const st = (v.match(/[★☆]/g) || []).length; const n = st || parseInt(v, 10); return n >= 1 && n <= 6 ? n : 0; })(),
     };
   }).filter(Boolean);
 }
@@ -298,6 +299,10 @@ function setImg(img, src){
 function renderHome(){
   const t = TODAY;
   renderCalTile();
+  const pk = pickupOp(), gg = lget(GACHA_KEY, null);
+  $('#pickTag').innerHTML = pk ? `<em>PICK UP</em>${esc(pk.name)} <i>${stars(rarityOf(pk))}</i>` : '';
+  const rs = $('#recruitStatus'); const gd = gg && gg.date === TODAY.key;
+  rs.textContent = gd ? '오늘 모집 완료' : '오늘 10연차 가능'; rs.classList.toggle('done', !!gd);
   const ms = MISSION.state(); const md = MISSIONS.filter(m => (ms.prog[m.id] || 0) >= m.goal).length;
   $('#loungeSub').textContent = `임무 ${md}/${MISSIONS.length}`;
   $('#pageDate').textContent = `${disp(t.m, t.d)} ${DOW_EN[t.dow]}`;
@@ -413,6 +418,7 @@ const PAGES = {
   room:       { ko: '개인실',     en: 'QUARTERS',   render: renderRooms },
   shop:       { ko: '상점',       en: 'STORE',      render: renderShop },
   lounge:     { ko: '휴게실',     en: 'LOUNGE',     render: renderLounge },
+  recruit:    { ko: '헤드헌팅',   en: 'HEADHUNTING', render: renderRecruit },
 };
 function route(){
   const id = location.hash.replace(/^#\/?/, '').split('/')[0];
@@ -1175,8 +1181,10 @@ const WALLET = (() => {
   };
 })();
 function toast(text){
+  const n = document.querySelectorAll('.shop-toast').length;
   const t = document.createElement('div'); t.className = 'shop-toast'; t.innerHTML = `${LMD} <span>${esc(text)}</span>`;
-  document.body.appendChild(t); setTimeout(() => t.remove(), 2400);
+  t.style.bottom = (40 + n * 58) + 'px';
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
 }
 const MISSIONS = [
   { id: 'talk',       name: '어시스턴트와 대화하기',        goal: 3, reward: 5 },
@@ -1189,6 +1197,7 @@ const MISSIONS = [
   { id: 'whiteboard', name: '화이트보드에 낙서·스티커 붙이기', goal: 1, reward: 10 },
   { id: 'encounter',  name: '사건 조우 해결',               goal: 1, reward: 10 },
   { id: 'shop',       name: '상점에서 물건 사기',            goal: 1, reward: 10 },
+  { id: 'recruit',    name: '헤드헌팅 10연차 진행',           goal: 1, reward: 10 },
 ];
 const MISSION_BONUS = 50;
 const MISSION = (() => {
@@ -1229,10 +1238,31 @@ function shopDaily(){
   return { picks, sale, stock };
 }
 let shopCat = '추천';
-function renderShop(body){
+/* ---- 장바구니 ---- */
+const CART_KEY = 'ri_cart_v1';
+const cartGet = () => { const c = lget(CART_KEY, {}); return c && typeof c === 'object' ? c : {}; };
+const cartSet = c => lset(CART_KEY, c);
+const cartCount = () => Object.values(cartGet()).reduce((a, b) => a + b, 0);
+function shopCtx(){
   const S = shopState(), D = shopDaily();
-  const priceOf = x => D.sale[x.id] ?? x.price;
+  const priceOf = x => x.price == null ? null : (D.sale[x.id] ?? x.price);
   const left = x => Math.max(0, D.stock[x.id] - S.bag.filter(b => b.id === x.id).length);
+  return { S, D, priceOf, left };
+}
+function cartAdd(id, n){
+  const x = DB.shop.find(i => i.id === id); const { priceOf, left } = shopCtx();
+  if (!x || priceOf(x) == null) return false;
+  const c = cartGet(); const q = Math.min(left(x), (c[id] || 0) + n);
+  if (q <= 0){ delete c[id]; } else c[id] = q;
+  cartSet(c); paintCartBtn(); return true;
+}
+function paintCartBtn(){
+  const n = cartCount();
+  document.querySelectorAll('.js-cart-n').forEach(el => { el.textContent = n; el.hidden = !n; });
+}
+function renderShop(body){
+  const { S, D, priceOf, left } = shopCtx();
+  const cart = cartGet();
   const card = x => {
     const sold = x.price != null && left(x) === 0;
     const isSale = D.sale[x.id] != null;
@@ -1242,9 +1272,9 @@ function renderShop(body){
     return `<button class="card ${isSale ? 'is-sale' : ''} ${sold ? 'soldout' : ''}" data-id="${x.id}">
       <span class="sale">-${Math.round((1 - priceOf(x) / x.price) * 100)}%</span>
       <span class="nm">${esc(x.name)}</span>
-      <span class="stock">${x.price == null ? '상담 필요' : `재고 ${left(x)}`}</span>
+      <span class="stock">${x.price == null ? '상담 필요' : `재고 ${left(x)}`}${cart[x.id] ? ` · <em>담음 ${cart[x.id]}</em>` : ''}</span>
       <span class="pic"><img src="${esc(x.img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></span>
-      <span class="price">${priceHTML}</span>
+      <span class="price">${priceHTML}${x.price != null && !sold ? '<span class="qa" title="장바구니에 1개 담기">＋</span>' : ''}</span>
     </button>`;
   };
   const list = shopCat === '추천' ? DB.shop : DB.shop.filter(x => x.cat === shopCat);
@@ -1253,6 +1283,7 @@ function renderShop(body){
     <div class="shop-head">
       <div class="shop-title"><span class="seal">상시<br>영업</span><div><b>${esc(CFG.SHOP_NAME || '클로저의 상시 편의점')}</b><small>CLOSURE'S 24H STORE</small></div></div>
       <p class="shop-note">${esc(CFG.SHOP_NOTE || '1 LMD = 700원을 상정했으며, 지역 및 운송 과정의 차이 때문에 지구의 물가와는 약간의 차이가 있음을 고지드립니다.')}</p>
+      <button class="cart-btn" id="cartOpen"><span class="ci">🛒</span>장바구니<b class="js-cart-n"></b></button>
       <div class="shop-wallet">${LMD}<div><small>보유 LMD</small><b class="js-lmd">${WALLET.get().toLocaleString()}</b></div></div>
     </div>
     <nav class="shop-tabs">${SHOP_CATS.map(c => `<button data-c="${c.k}" class="${c.k === shopCat ? 'on' : ''}">${c.k === '추천' ? '전체' : c.k}<small>${c.k === '추천' ? 'ALL' : c.en}</small></button>`).join('')}</nav>
@@ -1263,20 +1294,36 @@ function renderShop(body){
       </aside>
       <div>
         <div class="shop-grid">${list.map(card).join('') || '<p class="empty">상품이 없습니다.</p>'}</div>
-        ${S.bag.length ? `<div class="shop-bag panel"><div class="panel-h"><b>오늘 산 물건</b><small>MY BAG</small></div><div class="shop-bag-list">${S.bag.map(b => { const x = DB.shop.find(i => i.id === b.id); return x ? `<span><img src="${esc(x.img)}" alt="">${esc(x.name)}</span>` : ''; }).join('')}</div></div>` : ''}
+        ${S.bag.length ? `<div class="shop-bag panel"><div class="panel-h"><b>오늘 산 물건</b><small>MY BAG</small></div><div class="shop-bag-list">${Object.entries(S.bag.reduce((m, b) => (m[b.id] = (m[b.id] || 0) + 1, m), {})).map(([id, n]) => { const x = DB.shop.find(i => i.id === +id); return x ? `<span><img src="${esc(x.img)}" alt="">${esc(x.name)}${n > 1 ? ` ×${n}` : ''}</span>` : ''; }).join('')}</div></div>` : ''}
       </div>
     </div>
   </div>`;
+  paintCartBtn();
   body.querySelectorAll('.shop-tabs button').forEach(b => b.onclick = () => { shopCat = b.dataset.c; renderShop(body); });
-  body.querySelectorAll('.card').forEach(c => c.onclick = () => openItem(+c.dataset.id, body));
+  body.querySelectorAll('.card').forEach(c => c.onclick = e => {
+    const id = +c.dataset.id;
+    if (e.target.closest('.qa')){ e.stopPropagation(); if (cartAdd(id, 1)){ toast(`${DB.shop.find(i => i.id === id).name} 1개를 장바구니에 담았어요`); renderShop(body); } return; }
+    openItem(id, body);
+  });
+  $('#cartOpen', body).onclick = () => openCart(body);
+}
+function stepper(max, val = 1){
+  return `<span class="qty"><button type="button" data-d="-1">−</button><input type="number" min="1" max="${max}" value="${val}"><button type="button" data-d="1">＋</button></span>`;
+}
+function bindStepper(root, onChange){
+  root.querySelectorAll('.qty').forEach(q => {
+    const inp = $('input', q), max = +inp.max;
+    const set = v => { inp.value = Math.max(1, Math.min(max, v | 0 || 1)); onChange && onChange(q, +inp.value); };
+    q.querySelectorAll('button').forEach(b => b.onclick = () => set(+inp.value + +b.dataset.d));
+    inp.onchange = () => set(+inp.value);
+  });
 }
 function openItem(id, body){
   const x = DB.shop.find(i => i.id === id); if (!x) return;
-  const S = shopState(), D = shopDaily();
-  const price = D.sale[x.id] ?? x.price;
-  const left = Math.max(0, D.stock[x.id] - S.bag.filter(b => b.id === x.id).length);
-  const can = price != null && left > 0 && WALLET.get() >= price;
-  const why = price == null ? (x.priceText || '판매 문의') : left === 0 ? '품절' : WALLET.get() < price ? 'LMD 부족' : '';
+  const { D, priceOf, left } = shopCtx();
+  const price = priceOf(x), stock = left(x), inCart = cartGet()[id] || 0;
+  const buyable = price != null && stock > 0;
+  const why = price == null ? (x.priceText || '판매 문의') : stock === 0 ? '품절' : '';
   const m = document.createElement('div');
   m.className = 'room-modal shop-modal';
   m.innerHTML = `<div class="room-card">
@@ -1284,10 +1331,14 @@ function openItem(id, body){
     <div class="info">
       <small>${esc(x.cat)}</small>
       <h3>${esc(x.name)}</h3>
-      <div class="cls">${price == null ? '' : `재고 ${left}`}</div>
+      <div class="cls">${price == null ? '' : `재고 ${stock}${inCart ? ` · 장바구니에 ${inCart}개` : ''}`}</div>
       ${x.desc ? `<blockquote style="margin-top:12px">${esc(x.desc)}</blockquote>` : ''}
       <div class="bigprice">${price == null ? `<span style="font-family:var(--f-ko);font-size:18px;font-weight:700">${esc(x.priceText || '문의')}</span>` : `${LMD}${price.toLocaleString()}${D.sale[x.id] != null ? ` <small style="font-size:14px;color:#999;text-decoration:line-through">${x.price}</small>` : ''}`}</div>
-      <div class="buy"><button class="btn" ${can ? '' : 'disabled'}>${can ? '구매하기' : esc(why)}</button><span style="font-size:12px;color:#888">보유 ${WALLET.get().toLocaleString()} LMD · 휴게실 임무로 더 벌 수 있어요</span></div>
+      ${buyable ? `<div class="buyrow">${stepper(stock)}<span class="sum">합계 <b id="itSum">${price.toLocaleString()}</b> LMD</span></div>` : ''}
+      <div class="buy">
+        ${buyable ? `<button class="btn ghost" id="itCart">장바구니 담기</button><button class="btn" id="itBuy">바로 구매</button>` : `<button class="btn" disabled>${esc(why)}</button>`}
+        <span style="font-size:12px;color:#888">보유 ${WALLET.get().toLocaleString()} LMD</span>
+      </div>
     </div>
     <button class="x" aria-label="닫기">✕</button>
   </div>`;
@@ -1295,15 +1346,59 @@ function openItem(id, body){
   const onKey = e => { if (e.key === 'Escape') close(); };
   m.onclick = e => { if (e.target === m || e.target.closest('.x')) close(); };
   addEventListener('keydown', onKey);
-  $('.buy .btn', m).onclick = () => {
-    if (!can) return;
-    if (!WALLET.spend(price)) return;
-    S.bag.push({ id: x.id }); saveShop(S);
-    close(); renderShop(body);
-    toast(`${x.name} 구매 완료! 남은 LMD ${WALLET.get().toLocaleString()}`);
-    MISSION.track('shop');
-  };
   document.body.appendChild(m);
+  if (!buyable) return;
+  let qty = 1;
+  bindStepper(m, (q, v) => { qty = v; $('#itSum', m).textContent = (price * v).toLocaleString(); });
+  $('#itCart', m).onclick = () => { cartAdd(id, qty); close(); renderShop(body); toast(`${x.name} ${qty}개를 장바구니에 담았어요`); };
+  $('#itBuy', m).onclick = () => {
+    if (!WALLET.spend(price * qty)){ toast('LMD가 부족해요. 휴게실 임무로 벌어 오세요!'); return; }
+    const S = shopState(); for (let i = 0; i < qty; i++) S.bag.push({ id }); saveShop(S);
+    close(); renderShop(body); toast(`${x.name} ${qty}개 구매 완료! 남은 LMD ${WALLET.get().toLocaleString()}`); MISSION.track('shop');
+  };
+}
+function openCart(body){
+  const { priceOf, left } = shopCtx();
+  const c = cartGet();
+  // 품절·가격 변동 정리
+  Object.keys(c).forEach(id => { const x = DB.shop.find(i => i.id === +id); if (!x || priceOf(x) == null || left(x) <= 0) delete c[id]; else c[id] = Math.min(c[id], left(x)); });
+  cartSet(c);
+  const m = document.createElement('div');
+  m.className = 'cart-wrap';
+  const draw = () => {
+    const cc = cartGet(), rows = Object.entries(cc).map(([id, q]) => ({ x: DB.shop.find(i => i.id === +id), q }));
+    const total = rows.reduce((a, r) => a + priceOf(r.x) * r.q, 0), have = WALLET.get();
+    m.innerHTML = `<aside class="cart">
+      <div class="cart-h"><b>장바구니</b><small>CART · ${rows.reduce((a, r) => a + r.q, 0)}개</small><button class="x" aria-label="닫기">✕</button></div>
+      <div class="cart-list">${rows.length ? rows.map(({ x, q }) => `
+        <div class="cart-row" data-id="${x.id}">
+          <img src="${esc(x.img)}" alt="">
+          <div class="cr-info"><b>${esc(x.name)}</b><span>${LMD}${priceOf(x).toLocaleString()} · 재고 ${left(x)}</span>${stepper(left(x), q)}</div>
+          <div class="cr-sum">${(priceOf(x) * q).toLocaleString()}<button class="cr-del" title="빼기">삭제</button></div>
+        </div>`).join('') : '<p class="empty" style="padding:30px 0;text-align:center">장바구니가 비어 있어요.<br>상품 카드의 ＋ 버튼으로 담을 수 있어요.</p>'}</div>
+      <div class="cart-foot">
+        <div><span>합계</span><b>${LMD}${total.toLocaleString()}</b></div>
+        <div><span>보유</span><span>${have.toLocaleString()} LMD</span></div>
+        <div><span>결제 후</span><span class="${have - total < 0 ? 'neg' : ''}">${(have - total).toLocaleString()} LMD</span></div>
+        <div class="cart-act"><button class="btn ghost sm" id="cartClear" ${rows.length ? '' : 'disabled'}>비우기</button><button class="btn" id="cartPay" ${rows.length && have >= total ? '' : 'disabled'}>${have < total ? 'LMD 부족' : '한 번에 결제'}</button></div>
+      </div>
+    </aside>`;
+    bindStepper(m, (q, v) => { const id = +q.closest('.cart-row').dataset.id; const cc2 = cartGet(); cc2[id] = v; cartSet(cc2); draw(); paintCartBtn(); });
+    m.querySelectorAll('.cr-del').forEach(b => b.onclick = () => { const id = +b.closest('.cart-row').dataset.id; const cc2 = cartGet(); delete cc2[id]; cartSet(cc2); draw(); paintCartBtn(); });
+    $('.x', m).onclick = close;
+    $('#cartClear', m).onclick = () => { cartSet({}); draw(); paintCartBtn(); };
+    $('#cartPay', m).onclick = () => {
+      if (!rows.length || !WALLET.spend(total)) return;
+      const S = shopState(); rows.forEach(({ x, q }) => { for (let i = 0; i < q; i++) S.bag.push({ id: x.id }); }); saveShop(S);
+      cartSet({}); close(); renderShop(body); MISSION.track('shop');
+      toast(`${rows.length}종 ${rows.reduce((a, r) => a + r.q, 0)}개 결제 완료! 남은 LMD ${WALLET.get().toLocaleString()}`);
+    };
+  };
+  const close = () => { m.remove(); removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  m.onclick = e => { if (e.target === m) close(); };
+  addEventListener('keydown', onKey);
+  draw(); document.body.appendChild(m);
 }
 
 /* ======================= LOUNGE (휴게실) ======================= */
@@ -1522,28 +1617,61 @@ function shade(hex, p){
   const f = v => Math.max(0, Math.min(255, Math.round(v + v * p / 100)));
   return `rgb(${f(r)},${f(g)},${f(b)})`;
 }
+/* ---- 효과음 (Web Audio로 직접 합성, 외부 파일 없음) ---- */
+const SFX = (() => {
+  let ac = null;
+  const ensure = () => { try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e){} return ac; };
+  const tone = (f, t0, dur, type = 'triangle', vol = .18) => {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t0);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + .012); g.gain.exponentialRampToValueAtTime(.0008, t0 + dur);
+    o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + dur + .05);
+  };
+  return {
+    ensure,
+    merge(t, N){
+      if (!ensure()) return;
+      const now = ac.currentTime, base = 392 * Math.pow(2, (t - 5) / 4);   // 높은 단계일수록 음이 올라감
+      const chord = [1, 1.26, 1.5, 2];
+      const n = t >= N ? 6 : t >= N - 2 ? 5 : t >= 7 ? 4 : 3;
+      for (let i = 0; i < n; i++) tone(base * chord[i % 4] * (i >= 4 ? 2 : 1), now + i * .07, .45 + i * .05, i % 2 ? 'sine' : 'triangle', .14);
+      if (t >= 8) for (let i = 0; i < 6; i++) tone(base * 4 * (1 + i * .12), now + .25 + i * .045, .25, 'sine', .05);   // 반짝임
+      if (t >= N){ [1, 1.26, 1.5, 2, 2.52, 3].forEach((k, i) => tone(base * k, now + .5 + i * .09, .8, 'square', .05)); }   // 최종 단계 팡파레
+    },
+  };
+})();
+
 function gMerge(st){
   const ITEMS = (LDB.merge.length >= 5 ? LDB.merge : DEFAULT_MERGE).slice(0, 11);
   ITEMS.forEach(it => { if (it.img && !it.imgEl){ it.imgEl = new Image(); it.imgEl.src = it.img; } });
-  const N = ITEMS.length, W = 380, H = 560, LINE = 92;
-  const RAD = [...Array(N)].map((_, i) => Math.round(15 + i * (88 - 15) / (N - 1)));
+  const N = ITEMS.length, W = 340, H = 560, LINE = 96;
+  // 단계가 오를수록 빠르게 커져서 좁은 상자에 금방 차오름 (난이도 ↑)
+  const RAD = [...Array(N)].map((_, i) => Math.round(16 + Math.pow(i / (N - 1), 1.15) * (104 - 16)));
   const PTS = [...Array(N)].map((_, i) => (i + 1) * (i + 2) / 2);
   const BEST_K = 'ri_merge_best';
   st.innerHTML = `<div class="merge">
     <div class="merge-side">
       <div class="panel"><div class="panel-h"><b>점수</b><small>SCORE</small></div><div class="mscore" id="mScore">0</div><div class="mbest">최고 <b id="mBest">${lget(BEST_K, 0)}</b></div></div>
       <div class="panel"><div class="panel-h"><b>다음</b><small>NEXT</small></div><canvas id="mNext" width="80" height="80"></canvas></div>
+      <button class="btn sm ghost msound" id="mSound"></button>
       <div class="panel mchain"><div class="panel-h"><b>합성 순서</b><small>CHAIN</small></div><div id="mChain"></div></div>
     </div>
     <div class="merge-box"><canvas id="mCv" width="${W}" height="${H}"></canvas>
       <div class="merge-over" id="mOver" hidden></div></div>
   </div>
-  <p class="gnote">같은 재료끼리 부딪히면 다음 단계로 합성돼요. 위쪽 점선을 넘겨 쌓이면 실험 종료. 100점마다 1 LMD.</p>`;
+  <p class="gnote">같은 재료끼리 부딪히면 다음 단계로 합성돼요. 연달아 합성하면 콤보 보너스! 위쪽 점선을 넘겨 쌓이면 실험 종료. 100점마다 1 LMD.</p>`;
+  const SND_K = 'ri_merge_sound';
+  let soundOn = lget(SND_K, true);
+  const sbtn = $('#mSound', st);
+  const paintS = () => { sbtn.textContent = soundOn ? '🔊 효과음 켜짐' : '🔇 효과음 꺼짐'; };
+  paintS(); sbtn.onclick = () => { soundOn = !soundOn; lset(SND_K, soundOn); paintS(); if (soundOn) SFX.ensure(); };
   const cv = $('#mCv', st), ctx = cv.getContext('2d'), nx = $('#mNext', st).getContext('2d');
   $('#mChain', st).innerHTML = ITEMS.map((it, i) => `<span><canvas width="34" height="34" data-i="${i}"></canvas>${esc(it.name)}</span>`).join('');
   st.querySelectorAll('#mChain canvas').forEach(c => { const k = c.getContext('2d'); const i = +c.dataset.i; const draw = () => { k.clearRect(0, 0, 34, 34); mergeArt(k, i, 17, 17, 15, ITEMS[i]); }; draw(); if (ITEMS[i].imgEl) ITEMS[i].imgEl.addEventListener('load', draw); });
   let bodies = [], score = 0, cur = 0, next = 0, aimX = W / 2, canDrop = true, over = false, overT = 0, uid = 0, raf;
-  const rnd = () => Math.floor(Math.random() * Math.min(5, N));
+  // 기본은 1~5단계 중 무작위, 가끔(7%) 6단계가 떨어져 판이 흔들림
+  const rnd = () => Math.random() < .07 ? Math.min(5, N - 1) : Math.floor(Math.random() * Math.min(5, N));
+  let combo = 0, comboT = 0, comboMsg = '', comboShow = 0;
   cur = rnd(); next = rnd();
   const drawNext = () => { nx.clearRect(0, 0, 80, 80); mergeArt(nx, next, 40, 40, Math.min(34, RAD[next]), ITEMS[next]); };
   drawNext();
@@ -1554,8 +1682,9 @@ function gMerge(st){
     aimX = pos(e);
     if (!canDrop || over) return;
     const r = RAD[cur], x = Math.max(r, Math.min(W - r, aimX));
-    bodies.push({ x, y: r + 4, vx: 0, vy: 0, r, t: cur, id: uid++, born: performance.now() });
-    cur = next; next = rnd(); drawNext(); canDrop = false; setTimeout(() => canDrop = true, 450);
+    bodies.push({ x, y: r + 4, vx: (Math.random() - .5) * .8, vy: 0, r, t: cur, id: uid++, born: performance.now() });
+    if (soundOn) SFX.ensure();
+    cur = next; next = rnd(); drawNext(); canDrop = false; setTimeout(() => canDrop = true, 380);
   };
   const step = () => {
     const G = .32;
@@ -1569,21 +1698,29 @@ function gMerge(st){
         if (d >= min) continue;
         if (a.t === b.t){
           a.dead = b.dead = true;
-          if (a.t < N - 1){ const t = a.t + 1; bodies.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: (a.vx + b.vx) / 2, vy: (a.vy + b.vy) / 2 - 1, r: RAD[t], t, id: uid++, born: performance.now(), pop: 1 }); score += PTS[t]; }
-          else score += PTS[N - 1] * 2;
+          const now2 = performance.now();
+          combo = now2 - comboT < 1300 ? combo + 1 : 1; comboT = now2;
+          const mult = combo >= 2 ? 1 + (combo - 1) * .5 : 1;
+          if (a.t < N - 1){
+            const t = a.t + 1;
+            bodies.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: (a.vx + b.vx) / 2, vy: (a.vy + b.vy) / 2 - 1.5, r: RAD[t], t, id: uid++, born: now2, pop: 1 });
+            score += Math.round(PTS[t] * mult);
+            if (soundOn && t >= 5) SFX.merge(t, N);
+          } else { score += Math.round(PTS[N - 1] * 2 * mult); if (soundOn) SFX.merge(N, N); }
+          if (combo >= 2){ comboMsg = `COMBO ×${combo}`; comboShow = 90; }
           setScore(); continue;
         }
         const nxv = dx / d, nyv = dy / d, ov = min - d, ma = a.r * a.r, mb = b.r * b.r, tot = ma + mb;
         a.x -= nxv * ov * mb / tot; a.y -= nyv * ov * mb / tot; b.x += nxv * ov * ma / tot; b.y += nyv * ov * ma / tot;
         const rv = (b.vx - a.vx) * nxv + (b.vy - a.vy) * nyv;
-        if (rv < 0){ const imp = -(1.1) * rv / (1 / ma + 1 / mb); a.vx -= imp * nxv / ma; a.vy -= imp * nyv / ma; b.vx += imp * nxv / mb; b.vy += imp * nyv / mb; }
+        if (rv < 0){ const imp = -(1.28) * rv / (1 / ma + 1 / mb); a.vx -= imp * nxv / ma; a.vy -= imp * nyv / ma; b.vx += imp * nxv / mb; b.vy += imp * nyv / mb; }
       }
       bodies = bodies.filter(b => !b.dead);
     }
     const now = performance.now();
     const danger = bodies.some(b => now - b.born > 1500 && b.y - b.r < LINE && Math.abs(b.vy) < 1.5);
     overT = danger ? overT + 1 : 0;
-    if (overT > 180) end();
+    if (overT > 130) end();
   };
   const render = () => {
     ctx.clearRect(0, 0, W, H);
@@ -1594,7 +1731,8 @@ function gMerge(st){
       ctx.globalAlpha = canDrop ? 1 : .4; mergeArt(ctx, cur, x, r + 4, r, ITEMS[cur]); ctx.globalAlpha = 1;
     }
     for (const b of bodies){ let r = b.r; if (b.pop){ r *= 1 + .25 * b.pop; b.pop = Math.max(0, b.pop - .08); } mergeArt(ctx, b.t, b.x, b.y, r, ITEMS[b.t]); }
-    if (overT > 0){ ctx.fillStyle = `rgba(224,67,44,${Math.min(.25, overT / 360)})`; ctx.fillRect(0, 0, W, LINE); }
+    if (overT > 0){ ctx.fillStyle = `rgba(224,67,44,${Math.min(.3, overT / 260)})`; ctx.fillRect(0, 0, W, LINE); }
+    if (comboShow > 0){ comboShow--; ctx.save(); ctx.globalAlpha = Math.min(1, comboShow / 30); ctx.fillStyle = '#e0432c'; ctx.font = "600 26px Oswald, sans-serif"; ctx.textAlign = 'center'; ctx.fillText(comboMsg, W / 2, LINE + 40); ctx.restore(); }
   };
   let last = performance.now(), acc = 0;
   const loop = () => {
@@ -1667,6 +1805,150 @@ function gUpdown(st){
     $('#udIn', st).value = ''; $('#udIn', st).focus();
     if (done) st.querySelector('.updown').insertAdjacentHTML('beforeend', `<button class="btn sm" id="udAgain">다시 하기</button>`), $('#udAgain', st).onclick = () => gUpdown(st);
   };
+}
+
+/* ======================= HEADHUNTING (헤드헌팅) ======================= */
+const RATES = Object.assign({ 6: 2, 5: 8, 4: 50, 3: 40 }, CFG.GACHA_RATES || {});
+const GACHA_KEY = 'ri_gacha_v1', COL_KEY = 'ri_gacha_col_v1';
+const rarityOf = o => o.rarity || CFG.GACHA_DEFAULT_RARITY || 4;
+function weekStart(){ const t = TODAY; return keyOf(t.y, t.m, t.d - ((t.dow + 6) % 7)); }   // 이번 주 월요일
+function weekEnd(){ const [y, m, d] = weekStart().split('-').map(Number); return keyOf(y, m, d + 6); }
+function pickupOp(){
+  if (!DB.ops.length) return null;
+  return DB.ops[Math.floor(rng('pickup|' + weekStart())() * DB.ops.length)];
+}
+function gachaRoll(r){
+  const pick = pickupOp();
+  const pool = {};
+  DB.ops.forEach(o => { const k = rarityOf(o); (pool[k] = pool[k] || []).push(o); });
+  const avail = Object.keys(RATES).map(Number).filter(k => pool[k]);
+  const tot = avail.reduce((a, k) => a + RATES[k], 0);
+  let x = r() * tot, rar = avail[avail.length - 1];
+  for (const k of avail.sort((a, b) => b - a)){ if ((x -= RATES[k]) < 0){ rar = k; break; } }
+  const cands = pool[rar];
+  const w = cands.map(o => (pick && o.name === pick.name ? 2 : 1));   // 픽업은 확률 2배
+  let y = r() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < cands.length; i++){ if ((y -= w[i]) < 0) return cands[i]; }
+  return cands[0];
+}
+const stars = n => '★'.repeat(n);
+function renderRecruit(body){
+  const op = pickupOp();
+  const g = lget(GACHA_KEY, null), done = g && g.date === TODAY.key;
+  const col = lget(COL_KEY, {});
+  const [, em, ed] = weekEnd().split('-').map(Number);
+  const owned = DB.ops.filter(o => col[o.name]).length;
+  body.innerHTML = `
+  <div class="recruit">
+    <div class="banner">
+      ${op ? `<img class="bn-art" src="${esc(op.img || PLACEHOLDER)}" alt="" onerror="this.src='${PLACEHOLDER}'">` : ''}
+      <div class="bn-shade"></div>
+      <div class="bn-text">
+        <small>HEADHUNTING · PICK UP</small>
+        <h2>정기 인사 모집</h2>
+        <p class="bn-quote">${esc(op && op.lines[0] ? op.lines[0] : '새로운 동료가 로도스 아일랜드를 기다립니다.')}</p>
+        ${op ? `<div class="bn-up"><span class="st">${stars(rarityOf(op))}</span><b>${esc(op.name)}</b><em>획득 확률 UP</em></div>
+        <div class="bn-meta">${esc(op.job || '')}${op.faction ? ' · ' + esc(op.faction) : ''}</div>` : ''}
+        <div class="bn-period">${em}월 ${ed}일 23:59에 종료됩니다 · 픽업은 매주 월요일에 바뀌어요</div>
+      </div>
+      <div class="bn-act">
+        <div class="bn-rate"><span>6★ ${RATES[6]}%</span><span>5★ ${RATES[5]}%</span><span>4★ ${RATES[4]}%</span><span>3★ ${RATES[3]}%</span></div>
+        ${done ? `<button class="btn bn-go done" id="rcView">오늘의 결과 다시 보기</button><small>10연차는 하루 한 번 · 내일 다시 오세요</small>`
+               : `<button class="btn bn-go" id="rcGo"><b>10회 진행</b><span>오늘 1회 무료</span></button>`}
+      </div>
+    </div>
+    <div class="rc-col panel">
+      <div class="panel-h"><b>보유 오퍼레이터</b><small>COLLECTION · ${owned}/${DB.ops.length}</small></div>
+      <div class="rc-grid">${DB.ops.slice().sort((a, b) => rarityOf(b) - rarityOf(a)).map(o => `
+        <div class="rc-item r${rarityOf(o)} ${col[o.name] ? 'have' : ''}">
+          <span class="ri-img"><img src="${esc(o.img || PLACEHOLDER)}" alt="" loading="lazy" onerror="this.src='${PLACEHOLDER}'"></span>
+          <span class="ri-st">${stars(rarityOf(o))}</span><b>${esc(o.name)}</b>
+          <small>${col[o.name] ? `${col[o.name]}회 획득` : '미획득'}</small>
+        </div>`).join('')}</div>
+      <p class="mnote" style="color:var(--mute)">성급은 시트 오퍼레이터 탭의 '성급' 칸(3~6)에서 정합니다. 비어 있으면 4성으로 취급해요. 기록은 이 브라우저에만 남습니다.</p>
+    </div>
+  </div>`;
+  if (done) $('#rcView', body).onclick = () => gachaShow(g.results.map(n => DB.ops.find(o => o.name === n)).filter(Boolean), body, true, g.isNew || []);
+  else $('#rcGo', body).onclick = () => {
+    if (!DB.ops.length) return;
+    const res = [...Array(10)].map(() => gachaRoll(Math.random));
+    const c = lget(COL_KEY, {});
+    const isNew = res.map(o => { const n = !c[o.name]; c[o.name] = (c[o.name] || 0) + 1; return n; });   // 같은 10연차 안의 중복은 첫 번째만 NEW
+    lset(COL_KEY, c); lset(GACHA_KEY, { date: TODAY.key, results: res.map(o => o.name), isNew });
+    MISSION.track('recruit');
+    gachaShow(res, body, false, isNew);
+  };
+}
+function bagSVG(){
+  return `<svg viewBox="0 0 600 320" class="bag-svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="bgB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3d42"/><stop offset=".45" stop-color="#1c1d20"/><stop offset="1" stop-color="#0c0c0e"/></linearGradient>
+      <radialGradient id="bgH" cx=".35" cy=".25" r=".6"><stop offset="0" stop-color="rgba(255,255,255,.22)"/><stop offset="1" stop-color="rgba(255,255,255,0)"/></radialGradient>
+    </defs>
+    <path d="M200 70 Q300 -10 400 70" fill="none" stroke="#151518" stroke-width="22" stroke-linecap="round"/>
+    <path d="M230 78 Q300 20 370 78" fill="none" stroke="#2a2b2f" stroke-width="10" stroke-linecap="round"/>
+    <rect x="40" y="70" width="520" height="230" rx="110" fill="url(#bgB)"/>
+    <rect x="40" y="70" width="520" height="230" rx="110" fill="url(#bgH)"/>
+    <path d="M70 140 Q300 116 530 140" fill="none" stroke="#0a0a0b" stroke-width="16" stroke-linecap="round"/>
+    <path d="M70 140 Q300 116 530 140" fill="none" stroke="#9aa0a8" stroke-width="3" stroke-dasharray="6 5" class="zip-teeth"/>
+    <path d="M120 100 v190 M480 100 v190" stroke="#101012" stroke-width="18"/>
+    <rect x="350" y="190" width="130" height="44" rx="4" fill="#e8e8e6"/>
+    <text x="415" y="212" text-anchor="middle" font-family="Oswald,sans-serif" font-weight="600" font-size="17" fill="#141518" letter-spacing="2">RECRUIT</text>
+    <text x="415" y="228" text-anchor="middle" font-family="Oswald,sans-serif" font-size="9" fill="#141518" letter-spacing="3">R.I. PERSONNEL</text>
+  </svg>`;
+}
+function gachaShow(res, body, replay, isNew = []){
+  const maxR = Math.max(...res.map(rarityOf));
+  const glow = maxR >= 6 ? 'rainbow' : maxR === 5 ? 'gold' : 'blue';
+  const ov = document.createElement('div');
+  ov.className = 'gacha';
+  ov.innerHTML = `
+    <button class="g-skip" id="gSkip">▶ SKIP</button>
+    <div class="g-stage" id="gStage">
+      <div class="g-bag" id="gBag">${bagSVG()}
+        <div class="g-zip" id="gZip" title="끌어서 열기"><i></i></div>
+        <div class="g-beam ${glow}"></div>
+      </div>
+      <p class="g-hint" id="gHint">지퍼를 오른쪽으로 끌어서 가방을 여세요</p>
+    </div>
+    <div class="g-flash ${glow}" id="gFlash"></div>`;
+  document.body.appendChild(ov);
+  const bag = $('#gBag', ov), zip = $('#gZip', ov);
+  let opened = false;
+  const showResult = () => {
+    ov.innerHTML = `<div class="g-result">
+      <div class="g-cards">${res.map((o, i) => `
+        <div class="g-card r${rarityOf(o)}" style="--d:${i * 0.08}s">
+          <div class="gc-glow"></div>
+          <img src="${esc(o.img || PLACEHOLDER)}" alt="" onerror="this.src='${PLACEHOLDER}'">
+          <div class="gc-st">${stars(rarityOf(o))}</div>
+          ${isNew[i] ? '<div class="gc-new">NEW</div>' : ''}
+          <div class="gc-bot"><b>${esc(o.name)}</b><small>${esc(o.job || 'OPERATOR')}</small></div>
+        </div>`).join('')}</div>
+      <div class="g-sum">${[6, 5, 4, 3].map(k => { const n = res.filter(o => rarityOf(o) === k).length; return n ? `<span class="r${k}">${stars(k)} × ${n}</span>` : ''; }).join('')}</div>
+      <button class="btn g-ok" id="gOk">확인</button>
+    </div>`;
+    $('#gOk', ov).onclick = () => { ov.remove(); renderRecruit(body); };
+  };
+  const open = () => {
+    if (opened) return; opened = true;
+    bag.classList.add('open'); $('#gHint', ov).textContent = '';
+    setTimeout(() => $('#gFlash', ov).classList.add('on'), 900);
+    setTimeout(showResult, 1700);
+  };
+  $('#gSkip', ov).onclick = () => { opened = true; showResult(); };
+  // 지퍼 끌기 (가방을 그냥 눌러도 열림)
+  let drag = null;
+  zip.onpointerdown = e => { e.stopPropagation(); drag = { x: e.clientX, w: bag.clientWidth }; zip.setPointerCapture(e.pointerId); };
+  zip.onpointermove = e => {
+    if (!drag || opened) return;
+    const p = Math.max(0, Math.min(1, (e.clientX - drag.x) / (drag.w * .7)));
+    bag.style.setProperty('--zp', p);
+    if (p > .85) open();
+  };
+  zip.onpointerup = () => { drag = null; if (!opened) bag.style.setProperty('--zp', 0); };
+  bag.onclick = e => { if (e.target === zip || zip.contains(e.target)) return; open(); };
+  if (replay) $('#gHint', ov).textContent = '오늘의 결과 다시 보기 — 지퍼를 끌거나 SKIP';
 }
 
 /* ======================= BOOT ======================= */
