@@ -130,6 +130,12 @@ function jobOf(v){
   for (const [name, keys] of JOBS) if (keys.some(k => t.includes(k))) return name;
   return '';
 }
+/* 여러 직군 (예: '캐스터 · 가드 · 메딕') → 적힌 순서대로 모두 */
+function jobsOf(v){
+  const t = String(v || '').toLowerCase(), found = [];
+  for (const [name, keys] of JOBS){ const at = Math.min(...keys.map(k => { const i = t.indexOf(k); return i < 0 ? 1e9 : i; })); if (at < 1e9) found.push([at, name]); }
+  return found.sort((a, b) => a[0] - b[0]).map(x => x[1]);
+}
 function normalizeOperators(rows){
   return rows.map((r, i) => {
     const name = col(r, '이름', 'name', '코드네임');
@@ -139,10 +145,12 @@ function normalizeOperators(rows){
       en: col(r, '영문명', 'codename', 'en', 'english') || '',
       ...(() => {
         const raw = col(r, '소속', 'affiliation');
-        const job = jobOf(col(r, '직군', 'class')) || col(r, '직군', 'class') || jobOf(raw);
+        const jc = col(r, '직군', 'class');
+        let jobs = jobsOf(jc); if (!jobs.length) jobs = jc ? [jc.trim()] : jobsOf(raw);
+        const job = jobs.join(' · ');
         let fac = col(r, '진영', 'faction');
         if (!fac && raw) fac = raw.split(/[·,\/|]/).map(x => x.trim()).filter(x => x && !jobOf(x)).join(' · ');
-        return { job, faction: fac, cls: [job, fac].filter(Boolean).join(' · ') || raw };
+        return { job, jobs, faction: fac, cls: [job, fac].filter(Boolean).join(' · ') || raw };
       })(),
       bday: parseBirthday(col(r, '생일', 'birthday')),
       img: col(r, '전신이미지', '이미지', 'image', 'img'),
@@ -1748,7 +1756,8 @@ function renderRooms(body){
   const NONE = roomView.by === 'job' ? '직군 미정' : '진영 미정';
   const order = roomView.by === 'job' ? JOBS.map(j => j[0]) : [];
   const groups = {};
-  DB.ops.forEach((o, i) => { const g = o[key] || NONE; (groups[g] = groups[g] || []).push(i); });
+  // 직군이 여럿이면 해당하는 직군 칸마다 모두 나옴
+  DB.ops.forEach((o, i) => { const gs = key === 'job' ? (o.jobs && o.jobs.length ? o.jobs : [NONE]) : [o[key] || NONE]; gs.forEach(g => (groups[g] = groups[g] || []).push(i)); });
   const names = Object.keys(groups).sort((x, y) => {
     if (x === NONE) return 1; if (y === NONE) return -1;
     const ix = order.indexOf(x), iy = order.indexOf(y);
