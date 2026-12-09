@@ -14,7 +14,7 @@ const CFG = Object.assign({
 }, window.RI_CONFIG || {});
 const TABS = Object.assign({ operators: '오퍼레이터', whiteboard: '화이트보드', whiteboardResponses: '설문지 응답 시트1',
   cafeteria: '식당', events: '사건조우', ship: '함선지도', bgm: 'BGM', weather: '날씨', news: '뉴스', shop: '상점',
-  fortune: '운세', slot: '슬롯', merge: '합성' }, CFG.SHEET_TABS || {});
+  fortune: '운세', slot: '슬롯', merge: '합성', dock: '정박지' }, CFG.SHEET_TABS || {});
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -226,7 +226,7 @@ function parseStamp(s){
   const q = tzParts(real, CFG.TIMEZONE);
   return `${q.year}-${q.month}-${q.day}`;
 }
-const DB = { ops: [], wb: [], events: [], cafe: {}, ship: [], weather: [], news: [], shop: [] };
+const DB = { ops: [], wb: [], events: [], cafe: {}, ship: [], weather: [], news: [], shop: [], dock: [] };
 /* 시트에 탭이 없으면 구글이 첫 번째 탭을 대신 돌려주므로, 필요한 열이 있는지 확인하고 없으면 data/ 파일 사용 */
 async function getTab(tab, mustHave, local){
   const rows = await getSheet(tab);
@@ -983,12 +983,25 @@ const SHIP_GAMES = {
   calib:  { name: '장비 영점 조정',   goal: '10회 중 7회 이상 정비 구간에 맞추기', reward: 15 },
   serve:  { name: '배식 업무',        goal: '45초 안에 주문 6건을 정확히 배식', reward: 15 },
   pipes:  { name: '동력 회로 복구',   goal: '회로를 돌려 동력원과 엔진을 연결', reward: 20 },
+  relay:  { name: '수기 신호 전달',   goal: '40초 안에 신호 10개를 정확히 전달', reward: 15 },
+  docs:   { name: '서류 결재',        goal: '45초 안에 규칙대로 서류 12건 처리', reward: 15 },
+  slide:  { name: '다과 정리',        goal: '타일을 밀어 1~8 순서대로 정리', reward: 20 },
+  schulte:{ name: '보고서 순서 찾기', goal: '40초 안에 1~16번을 순서대로 누르기', reward: 15 },
+  trade:  { name: '거래 판단',        goal: '40초 안에 더 싼 거래 12번 고르기', reward: 15 },
+  crate:  { name: '주문 수량 맞추기', goal: '60초 안에 상자를 골라 주문 5건 맞추기', reward: 15 },
+  power:  { name: '출력 안정화',      goal: '30초 안에 출력을 안정 구간에 15초 유지', reward: 20 },
 };
-const SHIP_DEFAULT_GAME = { command: 'signal', control: 'signal', clinical: 'pills', medical: 'pills', training: 'aim', armory: 'calib',
-  cafeteria: 'serve', cafe: 'serve', engineering: 'pipes', eng: 'pipes' };
+const SHIP_DEFAULT_GAME = { command: 'signal', control: 'signal', clinical: 'pills', clinic: 'pills', medical: 'pills', training: 'aim', armory: 'calib',
+  cafeteria: 'serve', cafe: 'serve', engineering: 'pipes', engine: 'pipes', eng: 'pipes', deck: 'relay', office: 'docs', reception: 'slide',
+  dept: 'schulte', trade: 'trade', factory: 'crate', power: 'power' };
+const DUTY_COUNT = CFG.DUTY_COUNT || 5;
+const isElevator = rm => /^ev/i.test(rm.id) || /엘리베이터/.test(rm.name);
 const DUTY_BONUS = 40;
-const gameOf = rm => (rm.game && SHIP_GAMES[rm.game]) ? rm.game : (rm.game === undefined ? SHIP_DEFAULT_GAME[rm.id] || '' : '');
-const shipDuties = () => DB.ship.map(rm => ({ rm, g: gameOf(rm) })).filter(x => x.g);
+const gameOf = rm => isElevator(rm) ? '' : (rm.game && SHIP_GAMES[rm.game]) ? rm.game : (rm.game === undefined ? SHIP_DEFAULT_GAME[rm.id] || '' : '');
+/* 시설마다 미니게임은 하나씩(중복 없이), 오늘의 일일 업무는 그중 매일 다르게 골라진 몇 개 */
+const shipGames = () => { const seen = new Set(); return DB.ship.map(rm => ({ rm, g: gameOf(rm) })).filter(x => x.g && !seen.has(x.g) && seen.add(x.g)); };
+const shipDuties = () => { const all = shipGames(); return shuffle(all.slice(), rng('duty|' + TODAY.key)).slice(0, Math.min(DUTY_COUNT, all.length)); };
+const isDutyToday = g => shipDuties().some(d => d.g === g);
 
 const DUTY = (() => {
   const KEY = 'ri_ship_duty_v1';
@@ -998,7 +1011,7 @@ const DUTY = (() => {
     state: load,
     count(){ const s = load(); return shipDuties().filter(d => s.done[d.g]).length; },
     complete(g){
-      const s = load(), gm = SHIP_GAMES[g]; if (!gm || s.done[g]) return false;
+      const s = load(), gm = SHIP_GAMES[g]; if (!gm || s.done[g] || !isDutyToday(g)) return false;
       s.done[g] = true; save(s); WALLET.add(gm.reward, gm.name);
       const all = shipDuties();
       if (!s.bonus && all.length && all.every(d => s.done[d.g])){ s.bonus = true; save(s); setTimeout(() => WALLET.add(DUTY_BONUS, '함선 일일 업무 전부 완료'), 700); }
@@ -1117,8 +1130,14 @@ function renderMap(body){
         <div class="map-legend"><span>LANDSHIP · SIDE SCHEMATIC</span><span>SCALE 1:400</span></div>
         <svg viewBox="40 20 940 420" id="shipSvg">
           <g fill="none" stroke="#3d6f86" stroke-width="2">
-            <path d="M100 90 L640 90 L660 40 L860 40 L880 120 L950 200 L910 320 L100 320 L70 210 Z" fill="rgba(35,180,230,.04)"/>
-            <path d="M100 140 H860 M100 222 H880 M100 304 H900" stroke-dasharray="4 6" opacity=".5"/>
+            <path d="M100 90 L880 90 L950 180 L920 302 L100 302 L70 200 Z" fill="rgba(35,180,230,.04)"/>
+            <path d="M655 90 L668 42 L852 42 L866 90" fill="rgba(35,180,230,.04)"/>
+            <path d="M104 52 H646 M104 52 V90 M646 52 V90" stroke-dasharray="2 5" opacity=".7"/>
+            <path d="M100 159 H935 M90 225 H942" stroke-dasharray="4 6" opacity=".5"/>
+            <path d="M337 92 V300 M647 92 V300" stroke-dasharray="2 4" opacity=".55"/>
+          </g>
+          <g fill="#5fa9c8" font-family="Oswald" font-size="9" letter-spacing="1.5" opacity=".8">
+            <text x="944" y="130" text-anchor="end">A</text><text x="958" y="196" text-anchor="end">B</text><text x="950" y="266" text-anchor="end">C</text>
           </g>
           <g fill="none" stroke="#3d6f86" stroke-width="2">
             ${[90, 330, 570].map(x => `<rect x="${x}" y="330" width="${x === 570 ? 330 : 220}" height="70" rx="35"/>` + [0,1,2,3,4].filter(k => x === 570 ? true : k < 4).map(k => `<circle cx="${x + 35 + k * (x === 570 ? 65 : 50)}" cy="365" r="20"/>`).join('')).join('')}
@@ -1126,12 +1145,16 @@ function renderMap(body){
           <g fill="#3d6f86" font-family="Oswald" font-size="10" letter-spacing="2">
             <text x="70" y="430">FORE ◀</text><text x="880" y="430">▶ AFT</text>
           </g>
-          ${rooms.map(rm => `
+          ${rooms.map(rm => isElevator(rm) ? `
+            <g class="room ev" data-id="${esc(rm.id)}">
+              <rect x="${rm.x}" y="${rm.y}" width="${rm.w}" height="${rm.h}"/>
+              <path d="M${rm.x + rm.w / 2} ${rm.y + rm.h / 2 - 12} l-5 7 h10 Z M${rm.x + rm.w / 2} ${rm.y + rm.h / 2 + 12} l-5 -7 h10 Z"/>
+            </g>` : `
             <g class="room" data-id="${esc(rm.id)}">
               <rect x="${rm.x}" y="${rm.y}" width="${rm.w}" height="${rm.h}"/>
-              <text x="${rm.x + 10}" y="${rm.y + (rm.h > 45 ? 26 : 24)}">${esc(rm.name)}</text>
-              ${rm.h > 45 ? `<text class="en" x="${rm.x + 10}" y="${rm.y + 42}">${esc(rm.en || '')}</text>` : ''}
-              ${gameOf(rm) ? `<g class="duty-dot" data-g="${gameOf(rm)}"><circle cx="${rm.x + rm.w - 14}" cy="${rm.y + 14}" r="6"/></g>` : ''}
+              <text x="${rm.x + 10}" y="${rm.y + (rm.h > 45 ? 26 : 19)}">${esc(rm.name)}</text>
+              ${rm.h > 45 ? `<text class="en" x="${rm.x + 10}" y="${rm.y + 42}">${esc(rm.en || '')}</text>` : rm.w > 300 ? `<text class="en" x="${rm.x + 60}" y="${rm.y + 18}">${esc(rm.en || '')}</text>` : ''}
+              ${isDutyToday(gameOf(rm)) ? `<g class="duty-dot" data-g="${gameOf(rm)}"><circle cx="${rm.x + rm.w - 12}" cy="${rm.y + 12}" r="5.5"/></g>` : ''}
             </g>`).join('')}
         </svg>
       </div>
@@ -1153,24 +1176,24 @@ function renderMap(body){
           <small>${esc(SHIP_GAMES[d.g].goal)}</small>
           <em>${s.done[d.g] ? '완료' : `${LMD} ${SHIP_GAMES[d.g].reward}`}</em>
         </button>`).join('')}</div>
-      <p class="duty-foot">${s.bonus ? '오늘의 업무를 모두 마쳤어요. 수고했어요, 박사님.' : `전부 완료하면 보너스 ${DUTY_BONUS} LMD · 업무는 매일 자정에 초기화되며 기록은 이 브라우저에만 남습니다.`}</p>`;
+      <p class="duty-foot">${s.bonus ? '오늘의 업무를 모두 마쳤어요. 수고했어요, 박사님.' : `오늘의 업무는 매일 다른 시설에서 ${list.length}개가 배정돼요. 전부 완료하면 보너스 ${DUTY_BONUS} LMD · 다른 시설의 미니게임은 연습으로 자유롭게 할 수 있어요.`}</p>`;
     body.querySelectorAll('.duty').forEach(b => b.onclick = () => { select(b.dataset.id); const rm = rooms.find(r => r.id === b.dataset.id); if (rm) openShipGame(gameOf(rm), rm, () => { paintDuty(); select(cur); }); });
   };
   const select = id => {
     const rm = rooms.find(r => r.id === id) || rooms[0];
     if (!rm) return; cur = rm.id;
     body.querySelectorAll('.room').forEach(g => g.classList.toggle('on', g.dataset.id === rm.id));
-    const g = gameOf(rm), done = g && DUTY.state().done[g];
+    const g = gameOf(rm), done = g && DUTY.state().done[g], duty = g && isDutyToday(g);
     const links = (rm.link || '').split(/[\s,]+/).filter(Boolean).map(l => {
       const k = (l.match(/^#\/([a-z]+)/) || [])[1]; return `<a class="btn" href="${esc(l)}">${esc(PAGES[k] ? PAGES[k].ko : '이동하기')} ▶</a>`; }).join('');
     info.innerHTML = `
       <div class="tag">${esc(rm.en || '')}</div>
       <h3>${esc(rm.name)}</h3>
       <div class="map-desc">${(rm.desc || '').split(/\n+/).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}</div>
-      ${g ? `<div class="zone-duty ${done ? 'done' : ''}"><small>구역 업무</small><b>${esc(SHIP_GAMES[g].name)}</b><span>${esc(SHIP_GAMES[g].goal)}</span>
-        <button class="btn" id="zoneGo">${done ? '다시 하기 (보상 받음)' : `업무 시작 · ${SHIP_GAMES[g].reward} LMD`}</button></div>` : ''}
+      ${g ? `<div class="zone-duty ${done ? 'done' : duty ? '' : 'free'}"><small>${duty ? '오늘의 일일 업무' : '시설 미니게임 · 연습'}</small><b>${esc(SHIP_GAMES[g].name)}</b><span>${esc(SHIP_GAMES[g].goal)}</span>
+        <button class="btn" id="zoneGo">${done ? '다시 하기 (보상 받음)' : duty ? `업무 시작 · ${SHIP_GAMES[g].reward} LMD` : '연습하기 (보상 없음)'}</button></div>` : isElevator(rm) ? '<p class="ev-note">엘리베이터에는 업무가 없어요.</p>' : ''}
       ${links ? `<div class="map-links">${links}</div>` : ''}
-      <div class="map-list">${rooms.map(r => `<button data-id="${esc(r.id)}" class="${r.id === rm.id ? 'on' : ''}">${esc(r.name)}</button>`).join('')}</div>`;
+      <div class="map-list">${rooms.filter(r => !isElevator(r)).map(r => `<button data-id="${esc(r.id)}" class="${r.id === rm.id ? 'on' : ''}">${esc(r.name)}</button>`).join('')}</div>`;
     info.querySelectorAll('.map-list button').forEach(b => b.onclick = () => select(b.dataset.id));
     const go = $('#zoneGo', info); if (go) go.onclick = () => openShipGame(g, rm, () => { paintDuty(); select(rm.id); });
   };
@@ -1199,7 +1222,7 @@ function openShipGame(g, rm, after){
       if (ok) blip(880, .2, 'sine'), setTimeout(() => blip(1320, .3, 'sine'), 120); else blip(180, .3, 'sawtooth', .08);
       const r = document.createElement('div'); r.className = 'sg-res ' + (ok ? 'ok' : 'ng');
       r.innerHTML = `<b>${ok ? '업무 완료' : '업무 실패'}</b><p>${esc(msg)}</p>
-        ${first ? `<p class="sg-pay">${LMD} ${gm.reward} LMD 지급</p>` : ok ? '<p class="sg-pay dim">오늘 보상은 이미 받았어요</p>' : ''}
+        ${first ? `<p class="sg-pay">${LMD} ${gm.reward} LMD 지급</p>` : ok ? `<p class="sg-pay dim">${isDutyToday(g) ? '오늘 보상은 이미 받았어요' : '오늘의 업무가 아니라 연습으로 기록됐어요'}</p>` : ''}
         <div class="sg-btns"><button class="btn" data-a="again">다시 하기</button><button class="btn dark" data-a="close">닫기</button></div>`;
       stage.appendChild(r);
       r.querySelector('[data-a=again]').onclick = run;
@@ -1209,6 +1232,7 @@ function openShipGame(g, rm, after){
   run();
 }
 
+const rpick = a => a[Math.floor(Math.random() * a.length)];
 const SHIP_RUN = {
   /* 통제 시설: 신호 순서 기억 */
   signal(el, end){
@@ -1376,21 +1400,18 @@ const SHIP_RUN = {
     const N = 5, NN = 1, E = 2, S = 4, W = 8;
     const D = [[0, -1, NN, S], [1, 0, E, W], [0, 1, S, NN], [-1, 0, W, E]];
     const rot = m => ((m << 1) | (m >> 3)) & 15;
-    // 왼쪽 동력원에서 오른쪽 엔진까지 무작위 경로 만들기
-    const r0 = Math.floor(Math.random() * N), r1 = Math.floor(Math.random() * N);
-    let path = null;
-    const dfs = (x, y, seen, acc) => {
-      if (acc.length > 15) return false;
-      if (x === N - 1 && y === r1 && acc.length >= 7){ path = acc.slice(); return true; }
-      for (const [dx, dy] of [...D].sort(() => Math.random() - .5)){
-        const nx = x + dx, ny = y + dy, k = ny * N + nx;
-        if (nx < 0 || ny < 0 || nx >= N || ny >= N || seen.has(k)) continue;
-        seen.add(k); acc.push([nx, ny]); if (dfs(nx, ny, seen, acc)) return true; acc.pop(); seen.delete(k);
+    // 왼쪽 동력원 → 오른쪽 엔진: 열마다 세로로 움직인 뒤 오른쪽으로 한 칸 (항상 겹치지 않는 경로 = 반드시 풀 수 있음)
+    const r0 = Math.floor(Math.random() * N);
+    let path;
+    do {
+      path = []; let y = r0;
+      for (let x = 0; x < N; x++){
+        const ty = Math.floor(Math.random() * N);
+        path.push([x, y]);
+        while (y !== ty){ y += ty > y ? 1 : -1; path.push([x, y]); }
       }
-      return false;
-    };
-    for (let t = 0; t < 30 && !path; t++) dfs(0, r0, new Set([r0 * N]), [[0, r0]]);
-    if (!path){ path = [...Array(N).keys()].map(x => [x, r0]); }
+    } while (path.length < 9);
+    const r1 = path[path.length - 1][1];
     const grid = Array(N * N).fill(0);
     path.forEach(([x, y], i) => {
       let m = 0;
@@ -1401,6 +1422,11 @@ const SHIP_RUN = {
     });
     for (let i = 0; i < N * N; i++) if (!grid[i]) grid[i] = [NN | S, E | W, NN | E, E | S, NN | E | S][Math.floor(Math.random() * 5)];
     const sol = grid.slice();
+    const reach = g2 => { const on = new Set(), st = []; if (g2[r0 * N] & W){ on.add(r0 * N); st.push(r0 * N); }
+      while (st.length){ const i = st.pop(), x = i % N, y = (i / N) | 0;
+        for (const [dx, dy, b, ob] of D){ if (!(g2[i] & b)) continue; const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue; const j = ny * N + nx; if (!on.has(j) && (g2[j] & ob)){ on.add(j); st.push(j); } } }
+      return on.has(r1 * N + N - 1) && (g2[r1 * N + N - 1] & E); };
+    if (!reach(sol)) return SHIP_RUN.pipes(el, end);   // 안전장치: 풀 수 없는 판은 버리고 다시 생성
     for (let i = 0; i < N * N; i++){ let k = Math.floor(Math.random() * 4); if (i === path[0][1] * N + path[0][0] && k === 0) k = 1; for (let j = 0; j < k; j++) grid[i] = rot(grid[i]); }
     let moves = 0, alive = true;
     el.innerHTML = `<div class="sg-hud"><span>회전 <b id="ppM">0</b></span><span id="ppMsg">동력이 끊겼어요</span></div>
@@ -1430,6 +1456,199 @@ const SHIP_RUN = {
     if (paint()){ grid[r0 * N] = rot(grid[r0 * N]); paint(); }
     el._dbg = { grid, sol };
     return () => { alive = false; };
+  },
+
+  /* 갑판: 수기 신호 전달 (보이는 화살표를 빠르게 입력) */
+  relay(el, end){
+    const GOAL = 10, TIME = 40, AR = { U: '↑', R: '→', D: '↓', L: '←' }, KEYS = { ArrowUp: 'U', ArrowRight: 'R', ArrowDown: 'D', ArrowLeft: 'L' };
+    el.innerHTML = `<div class="sg-hud"><span>전달 <b id="rlS">0</b> / ${GOAL}</span><span class="sg-bar"><i id="rlT"></i></span><span>실수 <b id="rlM">0</b></span></div>
+      <div class="relay-seq" id="rlSeq"></div>
+      <div class="relay-pad">${['U', 'L', 'D', 'R'].map(k => `<button data-k="${k}" class="rp-${k}">${AR[k]}</button>`).join('')}</div>
+      <p class="sg-tip">보이는 신호를 왼쪽부터 순서대로 입력하세요. 키보드 방향키도 돼요. 틀리면 그 신호를 처음부터 다시.</p>`;
+    let seq = [], pos = 0, ok = 0, bad = 0, alive = true, t0 = performance.now(), raf;
+    const paint = () => { $('#rlSeq', el).innerHTML = seq.map((k, i) => `<span class="${i < pos ? 'ok' : i === pos ? 'cur' : ''}">${AR[k]}</span>`).join(''); };
+    const next = () => { const n = Math.min(6, 3 + Math.floor(ok / 3)); seq = [...Array(n)].map(() => 'URDL'[Math.floor(Math.random() * 4)]); pos = 0; paint(); };
+    const hit = k => {
+      if (!alive) return;
+      if (k === seq[pos]){ pos++; blip(500 + pos * 70, .06); if (pos === seq.length){ ok++; $('#rlS', el).textContent = ok; blip(1040, .14, 'sine');
+        if (ok >= GOAL){ alive = false; return end(true, `신호 ${ok}개 전달 · 실수 ${bad}회`); } next(); } else paint(); }
+      else { bad++; $('#rlM', el).textContent = bad; pos = 0; paint(); blip(160, .2, 'sawtooth', .07); $('#rlSeq', el).classList.remove('shake'); void el.offsetWidth; $('#rlSeq', el).classList.add('shake'); }
+    };
+    el.querySelectorAll('.relay-pad button').forEach(b => b.onclick = () => hit(b.dataset.k));
+    const key = e => { if (KEYS[e.key]){ e.preventDefault(); hit(KEYS[e.key]); } };
+    document.addEventListener('keydown', key);
+    const tick = now => { if (!alive) return; const left = TIME - (now - t0) / 1000; $('#rlT', el).style.width = Math.max(0, left / TIME * 100) + '%';
+      if (left <= 0){ alive = false; document.removeEventListener('keydown', key); return end(false, `시간 종료 · 신호 ${ok}개 / 목표 ${GOAL}개`); } raf = requestAnimationFrame(tick); };
+    next(); raf = requestAnimationFrame(tick);
+    return () => { alive = false; cancelAnimationFrame(raf); document.removeEventListener('keydown', key); };
+  },
+
+  /* 사무소: 서류 결재 (규칙: 서명 있음 + 기한 남음 → 승인) */
+  docs(el, end){
+    const GOAL = 12, TIME = 45, NAMES = DB.ops.length ? DB.ops.map(o => o.name) : ['하늘빛', '노바', '에코', '바크'], DEPS = ['의료부', '공학부', '후방 지원', '인사부', '작전부', '구매부'];
+    el.innerHTML = `<div class="sg-hud"><span>처리 <b id="dcS">0</b> / ${GOAL}</span><span class="sg-bar"><i id="dcT"></i></span><span>오처리 <b id="dcM">0</b></span></div>
+      <div class="doc-rule">규칙 · <b>서명이 있고</b> <b>기한이 남은</b> 서류만 승인</div>
+      <div class="doc-card" id="doc"></div>
+      <div class="doc-btns"><button class="btn dark" data-a="0">✕ 반려 (←)</button><button class="btn" data-a="1">✔ 승인 (→)</button></div>`;
+    let cur, ok = 0, bad = 0, alive = true, t0 = performance.now(), raf, lockT = 0;
+    const next = () => {
+      const sign = Math.random() < .7, due = Math.random() < .72;
+      cur = { sign, due, good: sign && due };
+      const d = $('#doc', el);
+      d.innerHTML = `<small>No.${String(1000 + Math.floor(Math.random() * 9000))}</small><b>${rpick([ '장비 구매 요청서', '휴가 신청서', '외근 보고서', '예산 집행서', '시설 수리 요청', '연구 협조 요청' ])}</b>
+        <dl><dt>신청</dt><dd>${esc(rpick(NAMES))} · ${rpick(DEPS)}</dd><dt>기한</dt><dd class="${due ? '' : 'bad'}">${due ? 'D-' + (1 + Math.floor(Math.random() * 9)) : '기한 만료'}</dd>
+        <dt>서명</dt><dd class="${sign ? '' : 'bad'}">${sign ? '<span class="sig">' + esc(rpick(NAMES)) + '</span>' : '— 없음 —'}</dd></dl>`;
+      d.classList.remove('pop'); void d.offsetWidth; d.classList.add('pop');
+    };
+    const act = a => {
+      if (!alive || performance.now() < lockT) return;
+      if ((a === 1) === cur.good){ ok++; blip(a ? 760 : 520, .08); $('#dcS', el).textContent = ok; if (ok >= GOAL){ alive = false; return end(true, `서류 ${ok}건 처리 · 오처리 ${bad}건`); } next(); }
+      else { bad++; ok = Math.max(0, ok - 1); $('#dcS', el).textContent = ok; $('#dcM', el).textContent = bad; blip(160, .22, 'sawtooth', .07); lockT = performance.now() + 500; $('#doc', el).classList.add('shake'); setTimeout(() => { const d = $('#doc', el); d && d.classList.remove('shake'); next(); }, 420); }
+    };
+    el.querySelectorAll('.doc-btns button').forEach(b => b.onclick = () => act(+b.dataset.a));
+    const key = e => { if (e.key === 'ArrowLeft') act(0); if (e.key === 'ArrowRight') act(1); };
+    document.addEventListener('keydown', key);
+    const tick = now => { if (!alive) return; const left = TIME - (now - t0) / 1000; $('#dcT', el).style.width = Math.max(0, left / TIME * 100) + '%';
+      if (left <= 0){ alive = false; document.removeEventListener('keydown', key); return end(false, `시간 종료 · ${ok}건 / 목표 ${GOAL}건`); } raf = requestAnimationFrame(tick); };
+    next(); raf = requestAnimationFrame(tick);
+    return () => { alive = false; cancelAnimationFrame(raf); document.removeEventListener('keydown', key); };
+  },
+
+  /* 응접실: 8퍼즐 (완성 상태에서 무작위로 밀어 섞음 → 항상 풀 수 있음) */
+  slide(el, end){
+    const N = 3, goal = [1, 2, 3, 4, 5, 6, 7, 8, 0];
+    let b = goal.slice(), moves = 0, alive = true, last = -1;
+    const nb = i => [i - N, i + N, i % N ? i - 1 : -1, i % N < N - 1 ? i + 1 : -1].filter(j => j >= 0 && j < N * N);
+    do { b = goal.slice(); last = -1; for (let k = 0; k < 60; k++){ const z = b.indexOf(0), opts = nb(z).filter(j => j !== last), j = opts[Math.floor(Math.random() * opts.length)]; [b[z], b[j]] = [b[j], b[z]]; last = z; } }
+    while (b.every((v, i) => v === goal[i]));
+    const TEA = ['☕', '🍵', '🍰', '🍪', '🥐', '🍮', '🧁', '🍩'];
+    el.innerHTML = `<div class="sg-hud"><span>이동 <b id="slM">0</b></span><span id="slMsg">빈칸 옆 타일을 눌러 밀어요</span></div>
+      <div class="slide" id="slide"></div><p class="sg-tip">왼쪽 위부터 1 → 8 순서로, 오른쪽 아래가 빈칸이 되게 정리하세요.</p>`;
+    const paint = () => {
+      $('#slide', el).innerHTML = b.map((v, i) => v ? `<button data-i="${i}" class="${v === goal[i] ? 'ok' : ''}"><i>${TEA[v - 1]}</i><b>${v}</b></button>` : '<span></span>').join('');
+      el.querySelectorAll('#slide button').forEach(t => t.onclick = () => {
+        if (!alive) return; const i = +t.dataset.i, z = b.indexOf(0); if (!nb(z).includes(i)) return;
+        [b[z], b[i]] = [b[i], b[z]]; moves++; $('#slM', el).textContent = moves; blip(420 + b[z] * 30, .05); paint();
+        if (b.every((v, k) => v === goal[k])){ alive = false; $('#slide', el).classList.add('solved'); setTimeout(() => end(true, `${moves}번 움직여 다과를 정리했어요.`), 600); }
+      });
+    };
+    paint();
+    return () => { alive = false; };
+  },
+
+  /* 부서 사무소: 1~16 순서대로 찾기 */
+  schulte(el, end){
+    const N = 16, TIME = 40;
+    const nums = shuffle([...Array(N).keys()].map(i => i + 1), Math.random);
+    let want = 1, alive = true, t0 = performance.now(), raf, miss = 0;
+    el.innerHTML = `<div class="sg-hud"><span>다음 <b id="scN">1</b></span><span class="sg-bar"><i id="scT"></i></span><span>잘못 누름 <b id="scM">0</b></span></div>
+      <div class="schulte">${nums.map(n => `<button data-n="${n}" style="--r:${(Math.random() - .5) * 8}deg">${n}</button>`).join('')}</div><p class="sg-tip">흩어진 보고서 번호를 1부터 16까지 순서대로 누르세요.</p>`;
+    el.querySelectorAll('.schulte button').forEach(bt => bt.onclick = () => {
+      if (!alive) return; const n = +bt.dataset.n;
+      if (n === want){ bt.classList.add('done'); blip(400 + n * 25, .06); want++; $('#scN', el).textContent = Math.min(N, want);
+        if (want > N){ alive = false; return end(true, `${((performance.now() - t0) / 1000).toFixed(1)}초 만에 정리 · 잘못 누름 ${miss}회`); } }
+      else if (!bt.classList.contains('done')){ miss++; $('#scM', el).textContent = miss; blip(160, .15, 'sawtooth', .06); bt.classList.add('bad'); setTimeout(() => bt.classList.remove('bad'), 300); }
+    });
+    const tick = now => { if (!alive) return; const left = TIME - (now - t0) / 1000; $('#scT', el).style.width = Math.max(0, left / TIME * 100) + '%';
+      if (left <= 0){ alive = false; return end(false, `시간 종료 · ${want - 1}번까지 찾았어요`); } raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => { alive = false; cancelAnimationFrame(raf); };
+  },
+
+  /* 무역소: 개당 가격이 더 싼 거래 고르기 */
+  trade(el, end){
+    const GOAL = 12, TIME = 40, GOODS = DB.shop.filter(x => x.name).map(x => x.name);
+    el.innerHTML = `<div class="sg-hud"><span>성공 <b id="trS">0</b> / ${GOAL}</span><span class="sg-bar"><i id="trT"></i></span><span>실수 <b id="trM">0</b></span></div>
+      <div class="trade-q" id="trQ"></div><div class="trade-offers" id="trO"></div><p class="sg-tip">같은 물건을 살 때 개당 가격이 더 싼 쪽을 고르세요. 키보드 ← → 도 돼요.</p>`;
+    let ok = 0, bad = 0, alive = true, t0 = performance.now(), raf, best = 0, lockT = 0;
+    const next = () => {
+      const unit = 3 + Math.floor(Math.random() * 18), qa = 2 + Math.floor(Math.random() * 9);
+      let qb; do { qb = 2 + Math.floor(Math.random() * 9); } while (qb === qa);
+      const cheap = unit, dear = Math.round(unit * (1.15 + Math.random() * .35) * 10) / 10;
+      best = Math.random() < .5 ? 0 : 1;
+      const offers = [0, 1].map(i => { const q = i ? qb : qa, u = i === best ? cheap : dear; return { q, t: Math.round(q * u) }; });
+      // 반올림 뒤에도 더 싼 쪽이 확실한지 확인
+      if (offers[best].t / offers[best].q >= offers[1 - best].t / offers[1 - best].q) return next();
+      $('#trQ', el).textContent = (GOODS.length ? rpick(GOODS) : '원석 조각') + ' 구매';
+      $('#trO', el).innerHTML = offers.map((o, i) => `<button data-i="${i}"><small>${i ? '거래처 B' : '거래처 A'}</small><b>${o.q}개</b><span>${LMD}${o.t.toLocaleString()}</span></button>`).join('');
+      el.querySelectorAll('#trO button').forEach(bt => bt.onclick = () => choose(+bt.dataset.i));
+    };
+    const choose = i => {
+      if (!alive || performance.now() < lockT) return;
+      if (i === best){ ok++; blip(700, .08); $('#trS', el).textContent = ok; if (ok >= GOAL){ alive = false; return end(true, `좋은 거래 ${ok}건 · 실수 ${bad}건`); } next(); }
+      else { bad++; ok = Math.max(0, ok - 1); $('#trS', el).textContent = ok; $('#trM', el).textContent = bad; blip(160, .2, 'sawtooth', .07); lockT = performance.now() + 450; setTimeout(next, 420); }
+    };
+    const key = e => { if (e.key === 'ArrowLeft') choose(0); if (e.key === 'ArrowRight') choose(1); };
+    document.addEventListener('keydown', key);
+    const tick = now => { if (!alive) return; const left = TIME - (now - t0) / 1000; $('#trT', el).style.width = Math.max(0, left / TIME * 100) + '%';
+      if (left <= 0){ alive = false; document.removeEventListener('keydown', key); return end(false, `시간 종료 · ${ok}건 / 목표 ${GOAL}건`); } raf = requestAnimationFrame(tick); };
+    next(); raf = requestAnimationFrame(tick);
+    return () => { alive = false; cancelAnimationFrame(raf); document.removeEventListener('keydown', key); };
+  },
+
+  /* 제조소: 상자 골라 주문 수량 정확히 맞추기 (정답 조합을 먼저 만들고 문제를 냄 → 항상 풀 수 있음) */
+  crate(el, end){
+    const GOAL = 5, TIME = 60;
+    el.innerHTML = `<div class="sg-hud"><span>완료 <b id="crS">0</b> / ${GOAL}</span><span class="sg-bar"><i id="crT"></i></span></div>
+      <div class="crate-target"><small>주문 수량</small><b id="crG"></b><span>선택 <em id="crC">0</em></span></div>
+      <div class="crates" id="crB"></div><div class="crate-act"><button class="btn dark" id="crR">선택 비우기</button><button class="btn" id="crGo">출고</button></div>
+      <p class="sg-tip">상자 여러 개를 골라 숫자 합이 주문 수량과 딱 맞게 출고하세요.</p>`;
+    let ok = 0, alive = true, t0 = performance.now(), raf, target = 0, boxes = [], sel = new Set();
+    const next = () => {
+      boxes = [...Array(7)].map(() => 2 + Math.floor(Math.random() * 14));
+      const k = 2 + Math.floor(Math.random() * 2), idx = shuffle([...boxes.keys()], Math.random).slice(0, k);
+      target = idx.reduce((a, i) => a + boxes[i], 0); sel = new Set();
+      $('#crG', el).textContent = target; paint();
+    };
+    const paint = () => {
+      $('#crC', el).textContent = [...sel].reduce((a, i) => a + boxes[i], 0);
+      $('#crB', el).innerHTML = boxes.map((v, i) => `<button data-i="${i}" class="${sel.has(i) ? 'on' : ''}"><span>📦</span><b>${v}</b></button>`).join('');
+      el.querySelectorAll('#crB button').forEach(bt => bt.onclick = () => { const i = +bt.dataset.i; sel.has(i) ? sel.delete(i) : sel.add(i); blip(380 + boxes[i] * 20, .05); paint(); });
+    };
+    $('#crR', el).onclick = () => { sel = new Set(); paint(); };
+    $('#crGo', el).onclick = () => {
+      if (!alive) return;
+      const sum = [...sel].reduce((a, i) => a + boxes[i], 0);
+      if (sum === target){ ok++; $('#crS', el).textContent = ok; blip(784, .1, 'sine'); setTimeout(() => blip(1046, .14, 'sine'), 80); if (ok >= GOAL){ alive = false; return end(true, `주문 ${ok}건 출고 완료`); } next(); }
+      else { blip(160, .2, 'sawtooth', .07); const c = $('.crate-target', el); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake'); }
+    };
+    const tick = now => { if (!alive) return; const left = TIME - (now - t0) / 1000; $('#crT', el).style.width = Math.max(0, left / TIME * 100) + '%';
+      if (left <= 0){ alive = false; return end(false, `시간 종료 · ${ok}건 / 목표 ${GOAL}건`); } raf = requestAnimationFrame(tick); };
+    next(); raf = requestAnimationFrame(tick);
+    return () => { alive = false; cancelAnimationFrame(raf); };
+  },
+
+  /* 발전소: 누르고 있으면 출력이 오르고, 떼면 내려감. 안정 구간에 머문 시간 누적 */
+  power(el, end){
+    const NEED = 15, TIME = 30;
+    el.innerHTML = `<div class="sg-hud"><span>안정 유지 <b id="pwK">0.0</b> / ${NEED}초</span><span class="sg-bar"><i id="pwT"></i></span></div>
+      <div class="power"><div class="pw-gauge"><div class="pw-zone" id="pwZ"></div><div class="pw-fill" id="pwF"></div><span class="pw-val" id="pwV"></span></div>
+      <button class="btn pw-btn" id="pwB">누르고 있으면 출력 ↑</button></div>
+      <p class="sg-tip">버튼(또는 Space)을 누르고 있으면 출력이 올라가고, 떼면 내려가요. 노란 안정 구간은 조금씩 움직여요.</p>`;
+    let v = 30, vel = 0, hold = false, keep = 0, alive = true, t0 = performance.now(), prev = t0, raf, zc = 55, zt = 55, zw = 18;
+    const b = $('#pwB', el);
+    const on = e => { e && e.preventDefault(); hold = true; b.classList.add('on'); }, off = () => { hold = false; b.classList.remove('on'); };
+    b.addEventListener('pointerdown', on); addEventListener('pointerup', off); b.addEventListener('pointerleave', off);
+    const kd = e => { if (e.code === 'Space'){ e.preventDefault(); on(); } }, ku = e => { if (e.code === 'Space') off(); };
+    document.addEventListener('keydown', kd); document.addEventListener('keyup', ku);
+    const tick = now => {
+      if (!alive) return;
+      const dt = Math.min(.05, (now - prev) / 1000); prev = now;
+      const el2 = (now - t0) / 1000, left = TIME - el2;
+      vel += (hold ? 70 : -55) * dt + (Math.random() - .5) * 40 * dt; vel *= Math.pow(.25, dt); v = Math.max(0, Math.min(100, v + vel * dt * 3));
+      if (Math.random() < dt * .6) zt = 25 + Math.random() * 55; zc += (zt - zc) * dt * .8;
+      const inZone = Math.abs(v - zc) <= zw / 2; if (inZone) keep += dt;
+      $('#pwZ', el).style.bottom = (zc - zw / 2) + '%'; $('#pwZ', el).style.height = zw + '%';
+      $('#pwF', el).style.height = v + '%'; $('#pwF', el).classList.toggle('in', inZone);
+      $('#pwV', el).textContent = Math.round(v) + '%'; $('#pwK', el).textContent = keep.toFixed(1);
+      $('#pwT', el).style.width = Math.max(0, left / TIME * 100) + '%';
+      if (keep >= NEED){ cleanup(); return end(true, `${el2.toFixed(1)}초 만에 출력을 안정시켰어요.`); }
+      if (left <= 0){ cleanup(); return end(false, `안정 유지 ${keep.toFixed(1)}초 / 목표 ${NEED}초`); }
+      raf = requestAnimationFrame(tick);
+    };
+    const cleanup = () => { alive = false; cancelAnimationFrame(raf); removeEventListener('pointerup', off); document.removeEventListener('keydown', kd); document.removeEventListener('keyup', ku); };
+    raf = requestAnimationFrame(tick);
+    return cleanup;
   },
 };
 
@@ -1644,6 +1863,24 @@ function todayWeather(){
   if (Number.isFinite(w.lo) && Number.isFinite(w.hi)) temp = Math.round(w.lo + r() * (w.hi - w.lo));
   return Object.assign({}, w, { temp });
 }
+/* 다음 정박 구역: 달마다 바뀜 (시트 '정박지' 탭) */
+function renderDock(){
+  const el = $('#dock'); if (!el) return;
+  const L = DB.dock; if (!L.length){ el.hidden = true; return; }
+  const ym = `${TODAY.y}-${TODAY.m}`, r = rng('dock|' + ym);
+  let i = Math.floor(r() * L.length);
+  // 지난달과 같은 곳이면 한 칸 옮기기
+  const pm = TODAY.m === 1 ? `${TODAY.y - 1}-12` : `${TODAY.y}-${TODAY.m - 1}`, pi = Math.floor(rng('dock|' + pm)() * L.length);
+  if (L.length > 1 && i === pi) i = (i + 1) % L.length;
+  const d = L[i], lastDay = new Date(TODAY.y, TODAY.m, 0).getDate();
+  el.hidden = false;
+  el.innerHTML = `<span class="dk-ico"><svg viewBox="0 0 24 24"><path d="M12 3v15M8 7h8M5 13a7 7 0 0 0 14 0M5 13l-2 2M19 13l2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="4" r="1.6" fill="currentColor"/></svg></span>
+    <span class="dk-k"><small>NEXT PORT</small>다음 정박 구역</span>
+    <b>${esc(d.name)}</b>${d.en ? `<i>${esc(d.en)}</i>` : ''}
+    <span class="dk-d">${esc(d.desc || '')}</span>
+    <span class="dk-p">${CFG.YEAR || 1102}.${String(TODAY.m).padStart(2, '0')} · ~${TODAY.m}/${lastDay}</span>`;
+}
+
 function renderWeather(){
   const el = $('#weather'), w = todayWeather();
   if (!el) return;
@@ -1789,6 +2026,7 @@ function renderShop(body){
     <div class="shop-head">
       <div class="shop-title"><span class="seal">상시<br>영업</span><div><b>${esc(CFG.SHOP_NAME || '클로저의 상시 편의점')}</b><small>CLOSURE'S 24H STORE</small></div></div>
       <p class="shop-note">${esc(CFG.SHOP_NOTE || '1 LMD = 700원을 상정했으며, 지역 및 운송 과정의 차이 때문에 지구의 물가와는 약간의 차이가 있음을 고지드립니다.')}<br class="sn-br">${esc(CFG.SHOP_IMAGE_NOTE || '모든 이미지는 무료/유료 배포되는 이미지를 사용했습니다.')}</p>
+      <button class="cart-btn inv-btn" id="invOpen"><span class="ci">📦</span>창고<b class="js-inv-n">${INV.count() || ''}</b></button>
       <button class="cart-btn" id="cartOpen"><span class="ci">🛒</span>장바구니<b class="js-cart-n"></b></button>
       <div class="shop-wallet">${LMD}<div><small>보유 LMD</small><b class="js-lmd">${WALLET.get().toLocaleString()}</b></div></div>
     </div>
@@ -1812,6 +2050,7 @@ function renderShop(body){
     openItem(id, body);
   });
   $('#cartOpen', body).onclick = () => openCart(body);
+  $('#invOpen', body).onclick = () => openStorage(body);
 }
 function stepper(max, val = 1){
   return `<span class="qty"><button type="button" data-d="-1">−</button><input type="number" min="1" max="${max}" value="${val}"><button type="button" data-d="1">＋</button></span>`;
@@ -1859,10 +2098,92 @@ function openItem(id, body){
   $('#itCart', m).onclick = () => { cartAdd(id, qty); close(); renderShop(body); toast(`${x.name} ${qty}개를 장바구니에 담았어요`); };
   $('#itBuy', m).onclick = () => {
     if (!WALLET.spend(price * qty)){ toast('LMD가 부족해요. 휴게실 임무로 벌어 오세요!'); return; }
-    const S = shopState(); for (let i = 0; i < qty; i++) S.bag.push({ id }); saveShop(S);
+    const S = shopState(); for (let i = 0; i < qty; i++) S.bag.push({ id }); saveShop(S); INV.add(x.name, qty);
     close(); renderShop(body); toast(`${x.name} ${qty}개 구매 완료! 남은 LMD ${WALLET.get().toLocaleString()}`); MISSION.track('shop');
   };
 }
+/* ======================= 창고 (산 물건 보관, 이 브라우저에만) ======================= */
+const GIFT_NAME = CFG.GIFT_ITEM || '오늘의 선물';
+const INV = (() => {
+  const KEY = 'ri_inv_v1';
+  const load = () => {
+    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.items) return s; } catch (e){}
+    // 처음: 오늘 산 물건을 창고로 옮겨 오기
+    const s = { items: {}, log: [] };
+    try { const b = shopState().bag; b.forEach(({ id }) => { const x = DB.shop.find(i => i.id === id); if (x) s.items[x.name] = (s.items[x.name] || 0) + 1; }); } catch (e){}
+    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e){}
+    return s;
+  };
+  const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e){} document.querySelectorAll('.js-inv-n').forEach(el => el.textContent = Object.values(s.items).reduce((a, b) => a + b, 0) || ''); };
+  return {
+    all(){ return load().items; },
+    count(){ return Object.values(load().items).reduce((a, b) => a + b, 0); },
+    add(name, n = 1){ const s = load(); s.items[name] = (s.items[name] || 0) + n; s.log.unshift({ t: Date.now(), name, n }); s.log = s.log.slice(0, 30); save(s); },
+    take(name, n = 1){ const s = load(); if ((s.items[name] || 0) < n) return false; s.items[name] -= n; if (!s.items[name]) delete s.items[name]; save(s); return true; },
+    log(){ return load().log; },
+  };
+})();
+/* 선물 상자: 편의점 상품 중 하나. 가격이 비쌀수록 덜 나옴 (가중치 = 1 / 가격) */
+function giftPool(){
+  return DB.shop.filter(x => x.name !== GIFT_NAME && x.price != null && x.price > 0).map(x => ({ x, w: 1 / Math.pow(x.price, CFG.GIFT_PRICE_POWER || 1) }));
+}
+function rollGift(){
+  const pool = giftPool(); if (!pool.length) return null;
+  let r = Math.random() * pool.reduce((a, p) => a + p.w, 0);
+  for (const p of pool){ r -= p.w; if (r <= 0) return p.x; }
+  return pool[pool.length - 1].x;
+}
+function openStorage(body){
+  const m = document.createElement('div'); m.className = 'cart-wrap';
+  let filter = '전체';
+  const draw = () => {
+    const items = INV.all(), names = Object.keys(items);
+    const info = n => DB.shop.find(x => x.name === n) || { name: n, img: '', cat: '기타' };
+    const cats = ['전체', ...new Set(names.map(n => info(n).cat || '기타'))];
+    const list = names.filter(n => filter === '전체' || (info(n).cat || '기타') === filter).sort((a, b) => (b === GIFT_NAME) - (a === GIFT_NAME) || a.localeCompare(b, 'ko'));
+    m.innerHTML = `<aside class="cart storage">
+      <div class="cart-h"><b>창고</b><small>STORAGE · ${INV.count()}개</small><button class="x" aria-label="닫기">✕</button></div>
+      ${names.length ? `<div class="inv-cats">${cats.map(c => `<button data-c="${esc(c)}" class="${c === filter ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>` : ''}
+      <div class="inv-grid">${list.length ? list.map(n => { const x = info(n); return `
+        <div class="inv-item ${n === GIFT_NAME ? 'gift' : ''}">
+          <span class="ii-pic">${x.img ? `<img src="${esc(x.img)}" alt="">` : '📦'}</span>
+          <b>${esc(n)}</b><em>×${items[n]}</em>
+          ${n === GIFT_NAME ? '<button class="btn sm" data-open="1">열어 보기</button>' : ''}
+        </div>`; }).join('') : '<p class="empty" style="padding:30px 0;text-align:center;grid-column:1/-1">창고가 비어 있어요.<br>편의점에서 산 물건이 여기에 보관돼요.</p>'}</div>
+      <div class="inv-foot">구매한 물건과 선물에서 나온 물건이 쌓여요. 창고는 이 브라우저에만 저장돼요(저장 코드로 옮길 수 있어요).</div>
+    </aside>`;
+    $('.x', m).onclick = close;
+    m.querySelectorAll('.inv-cats button').forEach(b => b.onclick = () => { filter = b.dataset.c; draw(); });
+    const ob = m.querySelector('[data-open]'); if (ob) ob.onclick = () => openGiftBox(() => draw());
+  };
+  const close = () => { m.remove(); removeEventListener('keydown', onKey); if (body) renderShop(body); };
+  const onKey = e => { if (e.key === 'Escape' && !document.querySelector('.gift-ov')) close(); };
+  m.onclick = e => { if (e.target === m) close(); };
+  addEventListener('keydown', onKey);
+  document.body.appendChild(m); draw();
+}
+function openGiftBox(after){
+  if (!INV.take(GIFT_NAME)) return;
+  const got = rollGift();
+  if (got) INV.add(got.name, 1); else INV.add(GIFT_NAME, 1);
+  const ov = document.createElement('div'); ov.className = 'gift-ov';
+  const rare = got && got.price >= 50 ? 'rare' : got && got.price >= 20 ? 'mid' : '';
+  ov.innerHTML = `<div class="gift-stage">
+    <div class="gift-box" id="gbox"><span class="gb-lid"></span><span class="gb-body"></span><span class="gb-rib"></span></div>
+    <p class="gift-hint">상자를 눌러 열어 보세요</p>
+    <div class="gift-got ${rare}" hidden>${got ? `<span class="gg-pic">${got.img ? `<img src="${esc(got.img)}" alt="">` : '📦'}</span><small>${esc(got.cat || '')}</small><b>${esc(got.name)}</b><span class="gg-price">${LMD} ${got.price} LMD 상당</span>` : '<b>선물이 비어 있어요</b>'}
+      <button class="btn" id="gOk2">창고에 넣기</button></div></div>`;
+  document.body.appendChild(ov);
+  const box = $('#gbox', ov);
+  const open = () => {
+    if (box.classList.contains('open')) return; box.classList.add('open'); $('.gift-hint', ov).hidden = true;
+    blip(523, .12, 'sine'); setTimeout(() => blip(784, .16, 'sine'), 120); if (rare) setTimeout(() => blip(1175, .3, 'sine'), 260);
+    setTimeout(() => { $('.gift-got', ov).hidden = false; }, 650);
+  };
+  box.onclick = open; setTimeout(() => box.classList.add('shake'), 400);
+  $('#gOk2', ov).onclick = () => { ov.remove(); after && after(); };
+}
+
 function openCart(body){
   const { priceOf, left } = shopCtx();
   const c = cartGet();
@@ -1895,7 +2216,7 @@ function openCart(body){
     $('#cartClear', m).onclick = () => { cartSet({}); draw(); paintCartBtn(); };
     $('#cartPay', m).onclick = () => {
       if (!rows.length || !WALLET.spend(total)) return;
-      const S = shopState(); rows.forEach(({ x, q }) => { for (let i = 0; i < q; i++) S.bag.push({ id: x.id }); }); saveShop(S);
+      const S = shopState(); rows.forEach(({ x, q }) => { for (let i = 0; i < q; i++) S.bag.push({ id: x.id }); INV.add(x.name, q); }); saveShop(S);
       cartSet({}); close(); renderShop(body); MISSION.track('shop');
       toast(`${rows.length}종 ${rows.reduce((a, r) => a + r.q, 0)}개 결제 완료! 남은 LMD ${WALLET.get().toLocaleString()}`);
     };
@@ -2347,7 +2668,7 @@ function renderRecruit(body){
   body.innerHTML = `
   <div class="recruit">
     <div class="banner">
-      ${op ? `<div class="bn-art">${faceHTML(op, '', 0.5, 0.26, 0.2, 0.15)}</div>` : ''}
+      ${op ? `<div class="bn-art">${faceHTML(op, '', 0.5, 0.25, 0.2, 0.15)}</div>` : ''}
       <div class="bn-shade"></div>
       <div class="bn-text">
         <small>HEADHUNTING · PICK UP</small>
@@ -2367,11 +2688,10 @@ function renderRecruit(body){
       <div class="panel-h"><b>보유 오퍼레이터</b><small>COLLECTION · ${owned}/${DB.ops.length}</small></div>
       <div class="rc-grid">${DB.ops.slice().sort((a, b) => rarityOf(b) - rarityOf(a)).map(o => `
         <div class="rc-item r${rarityOf(o)} ${col[o.name] ? 'have' : ''}">
-          <span class="ri-img">${faceHTML(o, '', 0.5, 0.52, 0.42)}</span>
+          <span class="ri-img">${faceHTML(o, '', 0.5, 0.46, 0.5)}</span>
           <span class="ri-st">${stars(rarityOf(o))}</span><b>${esc(o.name)}</b>
           <small>${col[o.name] ? `${col[o.name]}회 획득` : '미획득'}</small>
         </div>`).join('')}</div>
-      <p class="mnote" style="color:var(--mute)">성급은 시트 오퍼레이터 탭의 '성급' 칸(3~6)에서 정합니다. 비어 있으면 4성으로 취급해요. 기록은 이 브라우저에만 남습니다.</p>
     </div>
   </div>`;
   if (done) $('#rcView', body).onclick = () => gachaShow(g.results.map(n => DB.ops.find(o => o.name === n)).filter(Boolean), body, true, g.isNew || []);
@@ -2426,7 +2746,7 @@ function gachaShow(res, body, replay, isNew = []){
       <div class="g-cards">${res.map((o, i) => `
         <div class="g-card r${rarityOf(o)}" style="--d:${i * 0.08}s">
           <div class="gc-glow"></div>
-          <div class="gc-art">${faceHTML(o, '', 0.5, 0.16, 0.3)}</div>
+          <div class="gc-art">${faceHTML(o, '', 0.5, 0.15, 0.3)}</div>
           <div class="gc-st">${stars(rarityOf(o))}</div>
           ${isNew[i] ? '<div class="gc-new">NEW</div>' : ''}
           <div class="gc-bot"><b>${esc(o.name)}</b><small>${esc(o.job || 'OPERATOR')}</small></div>
@@ -2467,7 +2787,7 @@ async function boot(){
   const startBtn = $('#startBtn');
   startBtn.disabled = true;
 
-  const [ops, wb, wbRes, evRows, cafeRows, shipRows, bgmRows, wRows, nRows, sRows, fRows, slRows, mgRows] = await Promise.all([
+  const [ops, wb, wbRes, evRows, cafeRows, shipRows, bgmRows, wRows, nRows, sRows, fRows, slRows, mgRows, dkRows] = await Promise.all([
     getCSV(sheetURL(TABS.operators) || CFG.OPERATOR_SHEET_URL, 'data/operators.csv'),
     getCSV(sheetURL(TABS.whiteboard) || CFG.WHITEBOARD_SHEET_URL, 'data/whiteboard.csv'),
     getSheet(TABS.whiteboardResponses, true),
@@ -2479,6 +2799,7 @@ async function boot(){
     getTab(TABS.fortune, ['등급', '내용'], 'data/fortune.csv'),
     getTab(TABS.slot, ['이름', '이미지'], 'data/slot.csv'),
     getTab(TABS.merge, ['단계', '이름'], 'data/merge.csv'),
+    getTab(TABS.dock, ['지역'], 'data/dock.csv'),
   ]);
   LDB.fortune = fRows.map(r => ({ grade: col(r, '등급'), text: col(r, '내용') })).filter(x => x.grade && x.text);
   const sl = slRows.map(r => ({ name: col(r, '이름'), img: col(r, '이미지') })).filter(x => x.img);
@@ -2492,6 +2813,7 @@ async function boot(){
   BGM.init(tracks);
   DB.weather = wRows.map(r => ({ name: col(r, '날씨'), icon: col(r, '아이콘', 'icon'), desc: col(r, '설명'),
     lo: parseFloat(col(r, '최저')), hi: parseFloat(col(r, '최고')) })).filter(w => w.name);
+  DB.dock = dkRows.map(r => ({ name: col(r, '지역', 'name'), en: col(r, '영문', 'en'), desc: col(r, '설명', 'desc') })).filter(d => d.name);
   DB.news = nRows.map(r => ({ cat: col(r, '분류'), text: col(r, '내용') })).filter(n => n.text);
   DB.shop = sRows.map((r, i) => ({ id: i, name: col(r, '이름', 'name'), priceText: col(r, '가격', 'price'), img: col(r, '이미지', 'image'),
     cat: col(r, '분류', 'category') || '기타', desc: col(r, '설명') })).filter(x => x.name)
@@ -2513,7 +2835,7 @@ async function boot(){
     $('#app').hidden = false;
     tickClock(); setInterval(tickClock, 1000);
     renderHome();
-    renderWeather(); renderTicker();
+    renderWeather(); renderTicker(); renderDock(); INV.count();
     route();
     if (withVoice && CFG.BGM_AUTOPLAY) BGM.play();
     if (withVoice && ASSIST) playVoice(0);
