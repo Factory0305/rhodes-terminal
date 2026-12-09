@@ -280,6 +280,30 @@ function faceFit(img){
   const iw = face / (fs / 100), ih = iw * img.naturalHeight / img.naturalWidth;
   Object.assign(img.style, { position: 'absolute', width: iw + 'px', height: ih + 'px', maxWidth: 'none', objectFit: 'fill',
     left: (ax * W - fx / 100 * iw) + 'px', top: (ay * H - fy / 100 * ih) + 'px' });
+  // 세로 가운데 맞춤: 크기는 얼굴 기준 그대로, 그림(투명 배경 제외)이 칸 세로 가운데에 오게
+  if (img.classList.contains('v-center')) imgBBox(img.src).then(bb => {
+    if (!bb || !img.isConnected) return;
+    const top = bb.y0 * ih, h = (bb.y1 - bb.y0) * ih;
+    if (h <= H * .96) img.style.top = ((H - h) / 2 - top) + 'px';
+    else { const t = Math.min(H * .03 - top, Math.max(H * .97 - bb.y1 * ih, ay * H - fy / 100 * ih)); img.style.top = t + 'px'; }
+  });
+}
+/* 그림에서 실제로 그려진 부분(투명하지 않은 영역)의 위·아래 비율. 이미지 서버가 허용할 때만 계산, 아니면 얼굴 기준 유지 */
+const BBOX = {};
+function imgBBox(src){
+  if (BBOX[src]) return BBOX[src];
+  return BBOX[src] = new Promise(res => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => { try {
+      const S = 200, c = document.createElement('canvas'); c.width = S; c.height = S;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0, S, S);
+      const d = x.getImageData(0, 0, S, S).data; let y0 = -1, y1 = -1;
+      for (let y = 0; y < S; y++){ let n = 0; for (let k = 0; k < S; k++) if (d[(y * S + k) * 4 + 3] > 40) n++; if (n >= 2){ if (y0 < 0) y0 = y; y1 = y; } }
+      res(y0 < 0 ? null : { y0: y0 / S, y1: (y1 + 1) / S });
+    } catch (e){ res(null); } };
+    im.onerror = () => res(null);
+    im.src = src;
+  });
 }
 window.RI_FACE = faceFit;
 let faceT; window.addEventListener('resize', () => { clearTimeout(faceT); faceT = setTimeout(() => document.querySelectorAll('img.ff').forEach(faceFit), 120); });
@@ -1741,7 +1765,7 @@ function openRoom(i){
   m.className = 'room-modal';
   m.innerHTML = `
     <div class="room-card">
-      <div class="pic room-pic">${faceHTML(o, '', 0.5, 0.15, 0.3, 0.075)}</div>
+      <div class="pic room-pic">${faceHTML(o, 'v-center', 0.5, 0.15, 0.3, 0.075)}</div>
       <div class="info">
         <small>${esc(o.en || 'OPERATOR')}</small>
         <h3>${esc(o.name)}</h3>
