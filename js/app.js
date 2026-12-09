@@ -13,12 +13,16 @@ const CFG = Object.assign({
   SHEET_TABS: {}, WB_FORM_ACTION: '', WB_FORM_ENTRIES: {}, WB_MAX_LENGTH: 60, WB_DAILY_LIMIT: 10, WB_BOARD_MAX: 40, SHEET_TIMEZONE: '',
 }, window.RI_CONFIG || {});
 const TABS = Object.assign({ operators: '오퍼레이터', whiteboard: '화이트보드', whiteboardResponses: '설문지 응답 시트1',
-  cafeteria: '식당', events: '사건조우', ship: '함선지도', bgm: 'BGM', weather: '날씨', news: '뉴스', shop: '상점' }, CFG.SHEET_TABS || {});
+  cafeteria: '식당', events: '사건조우', ship: '함선지도', bgm: 'BGM', weather: '날씨', news: '뉴스', shop: '상점',
+  fortune: '운세', slot: '슬롯', merge: '합성' }, CFG.SHEET_TABS || {});
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad = n => String(n).padStart(2, '0');
 const PLACEHOLDER = 'assets/silhouette.svg';
+/* LMD 아이콘 (이 사이트용 오리지널 도안) */
+const LMD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="lmdg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4fb4ff"/><stop offset="1" stop-color="#1d58c4"/></linearGradient></defs><rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="url(#lmdg)"/><rect x="3.6" y="3.6" width="16.8" height="16.8" rx="3.4" fill="none" stroke="#fff" stroke-width="1" opacity=".55"/><path d="M9 6.5v9.5h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="square"/><path d="M6.8 12.2l5.2-2.2" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const LMD = `<span class="lmd">${LMD_ICON}</span>`;
 const DOW_EN = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
 const DOW_KO = ['일','월','화','수','목','금','토'];
 
@@ -115,6 +119,17 @@ function parseBirthday(s){
 }
 const PALETTE = ['#ffcf1f','#23b4e6','#e0432c','#7bd16b','#b07cff','#ff8a3d','#3fd0c0','#ff6fa8'];
 
+/* 직군 이름 정리 (한국 서버 표기 / 이전 표기 / 영문 모두 인식) */
+const JOBS = [
+  ['뱅가드', ['뱅가드', '선봉', 'vanguard']], ['가드', ['가드', '근위', 'guard']], ['디펜더', ['디펜더', '중장', 'defender']],
+  ['스나이퍼', ['스나이퍼', '저격', 'sniper']], ['캐스터', ['캐스터', '술사', 'caster']], ['메딕', ['메딕', '의료', 'medic']],
+  ['서포터', ['서포터', '보조', 'supporter']], ['스페셜리스트', ['스페셜리스트', '특수', 'specialist']],
+];
+function jobOf(v){
+  const t = String(v || '').toLowerCase();
+  for (const [name, keys] of JOBS) if (keys.some(k => t.includes(k))) return name;
+  return '';
+}
 function normalizeOperators(rows){
   return rows.map((r, i) => {
     const name = col(r, '이름', 'name', '코드네임');
@@ -122,7 +137,13 @@ function normalizeOperators(rows){
     return {
       name,
       en: col(r, '영문명', 'codename', 'en', 'english') || '',
-      cls: col(r, '소속', '직군', 'class', 'affiliation'),
+      ...(() => {
+        const raw = col(r, '소속', 'affiliation');
+        const job = jobOf(col(r, '직군', 'class')) || col(r, '직군', 'class') || jobOf(raw);
+        let fac = col(r, '진영', 'faction');
+        if (!fac && raw) fac = raw.split(/[·,\/|]/).map(x => x.trim()).filter(x => x && !jobOf(x)).join(' · ');
+        return { job, faction: fac, cls: [job, fac].filter(Boolean).join(' · ') || raw };
+      })(),
       bday: parseBirthday(col(r, '생일', 'birthday')),
       img: col(r, '전신이미지', '이미지', 'image', 'img'),
       voices: splitBar(col(r, '보이스', 'voice', 'voices')),
@@ -276,8 +297,9 @@ function setImg(img, src){
 
 function renderHome(){
   const t = TODAY;
-  $('#miniMonth').textContent = pad(t.m);
-  $('#miniDay').textContent = pad(t.d);
+  renderCalTile();
+  const ms = MISSION.state(); const md = MISSIONS.filter(m => (ms.prog[m.id] || 0) >= m.goal).length;
+  $('#loungeSub').textContent = `임무 ${md}/${MISSIONS.length}`;
   $('#pageDate').textContent = `${disp(t.m, t.d)} ${DOW_EN[t.dow]}`;
 
   ASSIST = assistantFor(t.y, t.m, t.d);
@@ -316,6 +338,22 @@ function renderHome(){
   $('#wbSub').textContent = todayN ? `오늘의 새 낙서 ${todayN}건` : (DB.wb.length ? `낙서 ${Math.min(DB.wb.length, CFG.WHITEBOARD_COUNT)}건` : '');
 }
 
+const MON_EN = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+function renderCalTile(){
+  const t = TODAY;
+  $('#calMon').textContent = MON_EN[t.m - 1];
+  $('#calYear').textContent = CFG.YEAR;
+  $('#miniDay').textContent = pad(t.d);
+  $('#calDow').textContent = DOW_KO[t.dow] + '요일';
+  const start = t.d - t.dow;
+  $('#calWeek').innerHTML = [...Array(7).keys()].map(i => {
+    const k = keyOf(t.y, t.m, start + i), [, mm, dd] = k.split('-').map(Number);
+    const bd = birthdayOps(mm, dd).length;
+    return `<span class="${i === t.dow ? 'on' : ''} ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}"><small>${DOW_EN[i][0]}</small>${dd}${bd ? '<em></em>' : ''}</span>`;
+  }).join('');
+  const b = birthdayOps(t.m, t.d), nx = nextBirthday();
+  $('#calNote').innerHTML = b.length ? `🎂 오늘 · ${esc(b.map(o => o.name).join(', '))}` : nx ? `🎂 D-${nx.days} · ${esc(nx.op.name)}` : '';
+}
 function nextBirthday(){
   let best = null;
   const base = Date.UTC(TODAY.y, TODAY.m - 1, TODAY.d);
@@ -360,6 +398,7 @@ function talk(first){
   let idx = 0;
   if (!first && n > 1){ do { idx = Math.floor(Math.random() * n); } while (idx === lastLine); }
   lastLine = idx;
+  MISSION.track('talk');
   showLine({ text: ASSIST.lines[idx] || '……' });
   playVoice(idx);
 }
@@ -373,6 +412,7 @@ const PAGES = {
   cafeteria:  { ko: '구내 식당',  en: 'CAFETERIA',  render: renderCafe },
   room:       { ko: '개인실',     en: 'QUARTERS',   render: renderRooms },
   shop:       { ko: '상점',       en: 'STORE',      render: renderShop },
+  lounge:     { ko: '휴게실',     en: 'LOUNGE',     render: renderLounge },
 };
 function route(){
   const id = location.hash.replace(/^#\/?/, '').split('/')[0];
@@ -384,7 +424,7 @@ function route(){
   page.hidden = false;
   page.style.animation = 'none'; void page.offsetWidth; page.style.animation = '';
   const body = $('#pageBody'); body.innerHTML = ''; body.scrollTop = 0;
-  def.render(body);
+  def.render(body, location.hash.replace(/^#\/?/, '').split('/')[1] || '');
 }
 
 /* ======================= CALENDAR ======================= */
@@ -749,6 +789,7 @@ function renderWhiteboard(body){
     try {
       await fetch(CFG.WB_FORM_ACTION, { method: 'POST', mode: 'no-cors', body: fd });
       log.n++; log.mine.push({ author, text: content, color: meta, day: TODAY.key });
+      MISSION.track('whiteboard');
       savePostLog(log);
       if (S.mode === 'note') $('#wbText', body).value = '';
       S.x = Math.min(80, S.x + 4); S.y = Math.min(80, S.y + 6);
@@ -822,7 +863,7 @@ function renderEncounter(body){
   else {
     bottom.innerHTML = `<div class="enc-choices">${ev.choices.map((c, i) => `<button class="enc-choice" data-i="${i}">${f(c.label)}</button>`).join('')}</div>`;
     bottom.querySelectorAll('.enc-choice').forEach(b => b.onclick = () => {
-      s.choice = +b.dataset.i; saveEnc(s); drawResult(); updateEncounterStatus();
+      s.choice = +b.dataset.i; saveEnc(s); drawResult(); updateEncounterStatus(); MISSION.track('encounter');
     });
   }
   const tick = () => {
@@ -927,17 +968,40 @@ function statusOf(op, i){
   if (op.bday && op.bday.m === TODAY.m && op.bday.d === TODAY.d) return { t: '생일 파티 중 🎂', c: '#ff6fa8' };
   return pick(STATUSES, rng(`room|${TODAY.key}|${op.name}|${i}`));
 }
+let roomView = { by: 'job', pick: '' };
 function renderRooms(body){
   if (!DB.ops.length){ body.innerHTML = '<p class="empty">오퍼레이터 목록이 비어 있습니다.</p>'; return; }
-  body.innerHTML = `<div class="rooms">${DB.ops.map((o, i) => {
-    const s = statusOf(o, i);
+  const key = roomView.by === 'job' ? 'job' : 'faction';
+  const NONE = roomView.by === 'job' ? '직군 미정' : '진영 미정';
+  const order = roomView.by === 'job' ? JOBS.map(j => j[0]) : [];
+  const groups = {};
+  DB.ops.forEach((o, i) => { const g = o[key] || NONE; (groups[g] = groups[g] || []).push(i); });
+  const names = Object.keys(groups).sort((x, y) => {
+    if (x === NONE) return 1; if (y === NONE) return -1;
+    const ix = order.indexOf(x), iy = order.indexOf(y);
+    if (ix > -1 || iy > -1) return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy);
+    return x.localeCompare(y, 'ko');
+  });
+  if (roomView.pick && !groups[roomView.pick]) roomView.pick = '';
+  const shown = roomView.pick ? [roomView.pick] : names;
+  const door = i => {
+    const o = DB.ops[i], s = statusOf(o, i);
     const no = `${String.fromCharCode(65 + Math.floor(i / 12))}-${pad(i % 12 + 1)}`;
     return `<button class="door ${ASSIST && o.name === ASSIST.name ? 'assistant' : ''}" data-i="${i}" style="--chip:${esc(o.color)}">
       <span class="no">ROOM ${no}</span>
       <span class="plate">${esc(o.name)}</span>
+      <span class="tag2">${esc(roomView.by === 'job' ? (o.faction || '') : (o.job || ''))}</span>
       <span class="st" style="--c:${s.c}"><i></i>${esc(s.t)}</span>
     </button>`;
-  }).join('')}</div>`;
+  };
+  body.innerHTML = `
+  <div class="room-filter">
+    <div class="rf-by"><button data-by="job" class="${roomView.by === 'job' ? 'on' : ''}">직군별</button><button data-by="faction" class="${roomView.by === 'faction' ? 'on' : ''}">소속(진영)별</button></div>
+    <div class="rf-chips"><button data-p="" class="${!roomView.pick ? 'on' : ''}">전체 <i>${DB.ops.length}</i></button>${names.map(n => `<button data-p="${esc(n)}" class="${roomView.pick === n ? 'on' : ''}">${esc(n)} <i>${groups[n].length}</i></button>`).join('')}</div>
+  </div>
+  ${shown.map(n => `<section class="room-group"><h3><b>${esc(n)}</b><small>${groups[n].length}명</small></h3><div class="rooms">${groups[n].map(door).join('')}</div></section>`).join('')}`;
+  body.querySelectorAll('.rf-by button').forEach(b => b.onclick = () => { roomView = { by: b.dataset.by, pick: '' }; renderRooms(body); });
+  body.querySelectorAll('.rf-chips button').forEach(b => b.onclick = () => { roomView.pick = b.dataset.p; renderRooms(body); });
   body.querySelectorAll('.door').forEach(d => d.onclick = () => openRoom(+d.dataset.i));
 }
 function openRoom(i){
@@ -1091,6 +1155,54 @@ function renderTicker(){
   requestAnimationFrame(() => { track.style.setProperty('--dur', Math.max(20, track.scrollWidth / 2 / 60) + 's'); });
 }
 
+/* ======================= WALLET · MISSIONS ======================= */
+/* LMD 지갑: 브라우저에 저장. 하루 한 번 출근 보너스, 휴게실 임무·게임으로 더 벌 수 있음 */
+const WALLET = (() => {
+  const KEY = 'ri_wallet_v1';
+  let st = null;
+  const load = () => {
+    if (st) return st;
+    try { st = JSON.parse(localStorage.getItem(KEY)); } catch (e){}
+    if (!st || typeof st.lmd !== 'number') st = { lmd: 0, bonusDay: '' };
+    if (st.bonusDay !== TODAY.key){ st.lmd += (CFG.SHOP_DAILY_LMD ?? 100); st.bonusDay = TODAY.key; save(); }
+    return st;
+  };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e){} document.querySelectorAll('.js-lmd').forEach(el => el.textContent = st.lmd.toLocaleString()); };
+  return {
+    get(){ return load().lmd; },
+    add(n, why){ load(); st.lmd += n; save(); if (why) toast(`${why} +${n.toLocaleString()} LMD`); },
+    spend(n){ load(); if (st.lmd < n) return false; st.lmd -= n; save(); return true; },
+  };
+})();
+function toast(text){
+  const t = document.createElement('div'); t.className = 'shop-toast'; t.innerHTML = `${LMD} <span>${esc(text)}</span>`;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2400);
+}
+const MISSIONS = [
+  { id: 'talk',       name: '어시스턴트와 대화하기',        goal: 3, reward: 5 },
+  { id: 'fortune',    name: '오늘의 운세 뽑기',             goal: 1, reward: 10 },
+  { id: 'slot',       name: '슬롯머신 5번 돌리기',          goal: 5, reward: 15 },
+  { id: 'reaction',   name: '반응 속도 350ms 이하 기록',     goal: 1, reward: 20 },
+  { id: 'merge',      name: '합성 실험 800점 달성',          goal: 1, reward: 30 },
+  { id: 'memory',     name: '짝맞추기 클리어',              goal: 1, reward: 20 },
+  { id: 'updown',     name: '코드 해독(업다운) 성공',        goal: 1, reward: 15 },
+  { id: 'whiteboard', name: '화이트보드에 낙서·스티커 붙이기', goal: 1, reward: 10 },
+  { id: 'encounter',  name: '사건 조우 해결',               goal: 1, reward: 10 },
+  { id: 'shop',       name: '상점에서 물건 사기',            goal: 1, reward: 10 },
+];
+const MISSION_BONUS = 50;
+const MISSION = (() => {
+  const KEY = 'ri_missions_v1';
+  const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.date === TODAY.key) return s; } catch (e){} return { date: TODAY.key, prog: {}, claimed: {} }; };
+  const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e){} };
+  return {
+    state: load,
+    track(id, n = 1){ const s = load(); const m = MISSIONS.find(x => x.id === id); if (!m) return; const before = s.prog[id] || 0; s.prog[id] = Math.min(m.goal, before + n); save(s); if (before < m.goal && s.prog[id] >= m.goal) toast(`임무 달성: ${m.name} — 휴게실에서 보상을 받으세요`); },
+    claim(id){ const s = load(); const m = MISSIONS.find(x => x.id === id); if (!m || s.claimed[id] || (s.prog[id] || 0) < m.goal) return false; s.claimed[id] = true; save(s); WALLET.add(m.reward, m.name); return true; },
+    claimBonus(){ const s = load(); if (s.claimed._all || !MISSIONS.every(m => s.claimed[m.id])) return false; s.claimed._all = true; save(s); WALLET.add(MISSION_BONUS, '일일 임무 전부 완료'); return true; },
+  };
+})();
+
 /* ======================= SHOP ======================= */
 function parsePrice(t){
   const m = String(t || '').replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(LMD)?\s*$/i);
@@ -1102,9 +1214,8 @@ const SHOP_CATS = [
   { k: '식재료', en: 'GROCERY' }, { k: '생활용품', en: 'DAILY' }, { k: '기타', en: 'ETC' },
 ];
 function shopState(){
-  const allowance = CFG.SHOP_DAILY_LMD ?? 100;
   try { const s = JSON.parse(localStorage.getItem(SHOP_KEY)); if (s && s.date === TODAY.key) return s; } catch (e){}
-  return { date: TODAY.key, lmd: allowance, bag: [] };
+  return { date: TODAY.key, bag: [] };
 }
 function saveShop(s){ try { localStorage.setItem(SHOP_KEY, JSON.stringify(s)); } catch (e){} }
 function shopDaily(){
@@ -1127,7 +1238,7 @@ function renderShop(body){
     const isSale = D.sale[x.id] != null;
     const priceHTML = x.price == null
       ? `<span class="txt">${esc(x.priceText || '문의')}</span>`
-      : `<span class="lmd">LMD</span>${isSale ? `<span class="old">${x.price}</span>` : ''}${priceOf(x).toLocaleString()}`;
+      : `${LMD}${isSale ? `<span class="old">${x.price}</span>` : ''}${priceOf(x).toLocaleString()}`;
     return `<button class="card ${isSale ? 'is-sale' : ''} ${sold ? 'soldout' : ''}" data-id="${x.id}">
       <span class="sale">-${Math.round((1 - priceOf(x) / x.price) * 100)}%</span>
       <span class="nm">${esc(x.name)}</span>
@@ -1142,7 +1253,7 @@ function renderShop(body){
     <div class="shop-head">
       <div class="shop-title"><span class="seal">상시<br>영업</span><div><b>${esc(CFG.SHOP_NAME || '클로저의 상시 편의점')}</b><small>CLOSURE'S 24H STORE</small></div></div>
       <p class="shop-note">${esc(CFG.SHOP_NOTE || '1 LMD = 700원을 상정했으며, 지역 및 운송 과정의 차이 때문에 지구의 물가와는 약간의 차이가 있음을 고지드립니다.')}</p>
-      <div class="shop-wallet"><span class="lmd">LMD</span><div><small>오늘의 용돈</small><b id="shopLmd">${S.lmd.toLocaleString()}</b></div></div>
+      <div class="shop-wallet">${LMD}<div><small>보유 LMD</small><b class="js-lmd">${WALLET.get().toLocaleString()}</b></div></div>
     </div>
     <nav class="shop-tabs">${SHOP_CATS.map(c => `<button data-c="${c.k}" class="${c.k === shopCat ? 'on' : ''}">${c.k === '추천' ? '전체' : c.k}<small>${c.k === '추천' ? 'ALL' : c.en}</small></button>`).join('')}</nav>
     <div class="shop-body">
@@ -1164,8 +1275,8 @@ function openItem(id, body){
   const S = shopState(), D = shopDaily();
   const price = D.sale[x.id] ?? x.price;
   const left = Math.max(0, D.stock[x.id] - S.bag.filter(b => b.id === x.id).length);
-  const can = price != null && left > 0 && S.lmd >= price;
-  const why = price == null ? (x.priceText || '판매 문의') : left === 0 ? '품절' : S.lmd < price ? '용돈 부족' : '';
+  const can = price != null && left > 0 && WALLET.get() >= price;
+  const why = price == null ? (x.priceText || '판매 문의') : left === 0 ? '품절' : WALLET.get() < price ? 'LMD 부족' : '';
   const m = document.createElement('div');
   m.className = 'room-modal shop-modal';
   m.innerHTML = `<div class="room-card">
@@ -1175,8 +1286,8 @@ function openItem(id, body){
       <h3>${esc(x.name)}</h3>
       <div class="cls">${price == null ? '' : `재고 ${left}`}</div>
       ${x.desc ? `<blockquote style="margin-top:12px">${esc(x.desc)}</blockquote>` : ''}
-      <div class="bigprice">${price == null ? `<span style="font-family:var(--f-ko);font-size:18px;font-weight:700">${esc(x.priceText || '문의')}</span>` : `<span class="lmd">LMD</span>${price.toLocaleString()}${D.sale[x.id] != null ? ` <small style="font-size:14px;color:#999;text-decoration:line-through">${x.price}</small>` : ''}`}</div>
-      <div class="buy"><button class="btn" ${can ? '' : 'disabled'}>${can ? '구매하기' : esc(why)}</button><span style="font-size:12px;color:#888">보유 ${S.lmd.toLocaleString()} LMD</span></div>
+      <div class="bigprice">${price == null ? `<span style="font-family:var(--f-ko);font-size:18px;font-weight:700">${esc(x.priceText || '문의')}</span>` : `${LMD}${price.toLocaleString()}${D.sale[x.id] != null ? ` <small style="font-size:14px;color:#999;text-decoration:line-through">${x.price}</small>` : ''}`}</div>
+      <div class="buy"><button class="btn" ${can ? '' : 'disabled'}>${can ? '구매하기' : esc(why)}</button><span style="font-size:12px;color:#888">보유 ${WALLET.get().toLocaleString()} LMD · 휴게실 임무로 더 벌 수 있어요</span></div>
     </div>
     <button class="x" aria-label="닫기">✕</button>
   </div>`;
@@ -1186,13 +1297,369 @@ function openItem(id, body){
   addEventListener('keydown', onKey);
   $('.buy .btn', m).onclick = () => {
     if (!can) return;
-    S.lmd -= price; S.bag.push({ id: x.id }); saveShop(S);
+    if (!WALLET.spend(price)) return;
+    S.bag.push({ id: x.id }); saveShop(S);
     close(); renderShop(body);
-    const t = document.createElement('div'); t.className = 'shop-toast';
-    t.textContent = `${x.name} 구매 완료! 남은 용돈 ${S.lmd.toLocaleString()} LMD`;
-    document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
+    toast(`${x.name} 구매 완료! 남은 LMD ${WALLET.get().toLocaleString()}`);
+    MISSION.track('shop');
   };
   document.body.appendChild(m);
+}
+
+/* ======================= LOUNGE (휴게실) ======================= */
+/* 슬롯·짝맞추기 그림: 나중에 data/slot.csv(또는 시트 '슬롯' 탭)에 이미지를 넣으면 교체됩니다 */
+const DEFAULT_SLOT = [
+  { name: '고양이', emoji: '🐱' }, { name: '강아지', emoji: '🐶' }, { name: '토끼', emoji: '🐰' }, { name: '여우', emoji: '🦊' },
+  { name: '곰', emoji: '🐻' }, { name: '판다', emoji: '🐼' }, { name: '개구리', emoji: '🐸' }, { name: '펭귄', emoji: '🐧' },
+];
+/* 합성 실험 단계: 나중에 data/merge.csv(또는 시트 '합성' 탭)에 이미지를 넣으면 교체됩니다 */
+const DEFAULT_MERGE = [
+  { name: '원석 조각', color: '#8e6bd8', shape: 'diamond' },
+  { name: '원암',     color: '#7a7f88', shape: 'rock' },
+  { name: '에스터',   color: '#e8c27a', shape: 'drop' },
+  { name: '이철',     color: '#a9b4c2', shape: 'square' },
+  { name: '케톤',     color: '#f08a5d', shape: 'hex' },
+  { name: '당',       color: '#f5d0e0', shape: 'cube' },
+  { name: '장치',     color: '#5cc8e8', shape: 'gear' },
+  { name: '결정 회로', color: '#3fd0a0', shape: 'chip' },
+  { name: 'D32강',    color: '#4a5260', shape: 'ingot' },
+  { name: '오리지늄 칩', color: '#ffcf1f', shape: 'star' },
+  { name: '랜드쉽',   color: '#e0432c', shape: 'ship' },
+];
+const LOUNGE_GAMES = [
+  { id: 'fortune',  name: '오늘의 운세',   en: 'FORTUNE',  icon: '🔮', desc: '하루 한 번, 오늘의 운세와 행운의 아이템' },
+  { id: 'slot',     name: '슬롯머신',      en: 'SLOT',     icon: '🎰', desc: '같은 그림 3개면 대박! 1회 5 LMD' },
+  { id: 'reaction', name: '반응 속도 테스트', en: 'REACTION', icon: '⚡', desc: '초록색이 되는 순간 클릭' },
+  { id: 'merge',    name: '합성 실험',     en: 'SYNTHESIS', icon: '⚗', desc: '같은 재료를 부딪쳐 더 큰 재료로' },
+  { id: 'memory',   name: '짝맞추기',      en: 'MEMORY',   icon: '🃏', desc: '같은 그림 카드 8쌍 찾기' },
+  { id: 'updown',   name: '코드 해독',     en: 'UP & DOWN', icon: '🔐', desc: '1~100 사이 비밀 코드를 7번 안에' },
+];
+const LDB = { fortune: [], slot: DEFAULT_SLOT, merge: DEFAULT_MERGE };
+const symHTML = (s, cls = '') => s.img ? `<img class="${cls}" src="${esc(s.img)}" alt="${esc(s.name)}">` : `<span class="emo ${cls}">${s.emoji || '❔'}</span>`;
+const lget = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e){ return d; } };
+const lset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e){} };
+
+function renderLounge(body, sub){
+  const game = LOUNGE_GAMES.find(g => g.id === sub);
+  if (game){ renderGame(body, game); return; }
+  const M = MISSION.state();
+  const done = MISSIONS.filter(m => M.claimed[m.id]).length;
+  body.innerHTML = `
+  <div class="lounge">
+    <div class="lounge-head">
+      <div><b>휴게실</b><small>LOUNGE · 임무를 마치고 LMD를 받아 가세요</small></div>
+      <div class="shop-wallet">${LMD}<div><small>보유 LMD</small><b class="js-lmd">${WALLET.get().toLocaleString()}</b></div></div>
+    </div>
+    <div class="lounge-body">
+      <section class="panel dark missions">
+        <div class="panel-h"><b>오늘의 임무</b><small>DAILY MISSIONS · ${done}/${MISSIONS.length}</small></div>
+        <ul>${MISSIONS.map(m => {
+          const p = Math.min(m.goal, M.prog[m.id] || 0), ok = p >= m.goal, got = M.claimed[m.id];
+          return `<li class="${got ? 'got' : ok ? 'ok' : ''}">
+            <div class="mi"><span>${esc(m.name)}</span><i style="--p:${p / m.goal * 100}%"></i></div>
+            <span class="mp">${p}/${m.goal}</span>
+            <button class="mc" data-id="${m.id}" ${ok && !got ? '' : 'disabled'}>${got ? '완료' : `${LMD} ${m.reward}`}</button>
+          </li>`;
+        }).join('')}</ul>
+        <button class="btn bonus" id="mBonus" ${done === MISSIONS.length && !M.claimed._all ? '' : 'disabled'}>${M.claimed._all ? '오늘의 임무 끝! 내일 또 만나요' : `전부 완료 보너스 ${MISSION_BONUS} LMD`}</button>
+        <p class="mnote">임무는 매일 자정에 초기화돼요. 기록은 이 브라우저에만 남습니다.</p>
+      </section>
+      <section class="games">${LOUNGE_GAMES.map(g => `
+        <a class="game-card" href="#/lounge/${g.id}">
+          <span class="gi">${g.icon}</span>
+          <span class="gn">${g.name}</span><span class="ge">${g.en}</span>
+          <span class="gd">${g.desc}</span>
+        </a>`).join('')}
+      </section>
+    </div>
+  </div>`;
+  body.querySelectorAll('.mc').forEach(b => b.onclick = () => { if (MISSION.claim(b.dataset.id)) renderLounge(body); });
+  $('#mBonus', body).onclick = () => { if (MISSION.claimBonus()) renderLounge(body); };
+}
+
+function renderGame(body, g){
+  body.innerHTML = `
+  <div class="lounge">
+    <div class="lounge-head">
+      <a class="btn sm ghost" href="#/lounge">◀ 휴게실</a>
+      <div><b>${g.name}</b><small>${g.en}</small></div>
+      <div class="shop-wallet">${LMD}<div><small>보유 LMD</small><b class="js-lmd">${WALLET.get().toLocaleString()}</b></div></div>
+    </div>
+    <div class="game-stage" id="gameStage"></div>
+  </div>`;
+  const st = $('#gameStage', body);
+  ({ fortune: gFortune, slot: gSlot, reaction: gReaction, merge: gMerge, memory: gMemory, updown: gUpdown })[g.id](st);
+}
+
+/* ---- 운세 ---- */
+function gFortune(st){
+  const K = 'ri_fortune_v1';
+  let f = lget(K, null);
+  const list = LDB.fortune;
+  const draw = () => {
+    const r = Math.random;
+    const pickW = list.length ? list[Math.floor(r() * list.length)] : { grade: '길', text: '무난한 하루.' };
+    const items = DB.shop.filter(x => x.img);
+    f = { date: TODAY.key, f: pickW, item: items.length ? items[Math.floor(r() * items.length)].id : null,
+      op: DB.ops.length ? DB.ops[Math.floor(r() * DB.ops.length)].name : '', num: 1 + Math.floor(r() * 99),
+      color: pick(['빨강', '주황', '노랑', '초록', '하늘', '파랑', '보라', '분홍', '하양', '검정'], r) };
+    lset(K, f); MISSION.track('fortune');
+  };
+  const show = (anim) => {
+    const it = DB.shop.find(x => x.id === f.item);
+    st.innerHTML = `<div class="fortune ${anim ? 'flip' : ''}">
+      <div class="fc">
+        <small>${TODAY.m}월 ${TODAY.d}일의 운세</small>
+        <b class="fg">${esc(f.f.grade)}</b>
+        <p>${esc(f.f.text)}</p>
+        <div class="fl">
+          ${it ? `<div><small>행운의 아이템</small><span><img src="${esc(it.img)}" alt="">${esc(it.name)}</span></div>` : ''}
+          ${f.op ? `<div><small>행운의 오퍼레이터</small><span>${esc(f.op)}</span></div>` : ''}
+          <div><small>행운의 숫자</small><span>${f.num}</span></div>
+          <div><small>행운의 색</small><span>${f.color}</span></div>
+        </div>
+      </div>
+      <p class="gnote">운세는 하루에 한 번 뽑을 수 있어요. 내일 다시 오세요!</p>
+    </div>`;
+  };
+  if (f && f.date === TODAY.key){ show(false); return; }
+  st.innerHTML = `<div class="fortune"><button class="fdeck" id="fDraw"><span>🔮</span><b>카드를 눌러 오늘의 운세 뽑기</b></button></div>`;
+  $('#fDraw', st).onclick = () => { draw(); show(true); };
+}
+
+/* ---- 슬롯머신 ---- */
+function gSlot(st){
+  const S = LDB.slot.length >= 3 ? LDB.slot : DEFAULT_SLOT;
+  const COST = 5;
+  st.innerHTML = `<div class="slot">
+    <div class="slot-machine">
+      <div class="slot-top">✦ R.I. LUCKY SLOT ✦</div>
+      <div class="reels">${[0, 1, 2].map(i => `<div class="reel" id="reel${i}">${symHTML(S[i])}</div>`).join('')}</div>
+      <div class="slot-msg" id="slotMsg">한 번에 ${COST} LMD · 3개 일치 ${COST * 12} LMD · 2개 일치 ${COST * 2} LMD</div>
+      <button class="btn slot-btn" id="slotGo">돌리기 (${COST} LMD)</button>
+    </div>
+    <div class="slot-pay">${S.map(s => `<span>${symHTML(s)}${symHTML(s)}${symHTML(s)}<b>${COST * 12}</b></span>`).join('')}</div>
+  </div>`;
+  let busy = false;
+  $('#slotGo', st).onclick = () => {
+    if (busy) return;
+    if (!WALLET.spend(COST)){ $('#slotMsg', st).textContent = 'LMD가 부족해요. 휴게실 임무로 벌어 오세요!'; return; }
+    busy = true; MISSION.track('slot');
+    const res = [0, 1, 2].map(() => Math.floor(Math.random() * S.length));
+    if (Math.random() < 0.08){ res[1] = res[0]; res[2] = res[0]; }   // 가끔은 터지게
+    $('#slotMsg', st).textContent = '두근두근…';
+    [0, 1, 2].forEach(i => {
+      const el = $('#reel' + i, st); el.classList.add('spin');
+      const iv = setInterval(() => { el.innerHTML = symHTML(S[Math.floor(Math.random() * S.length)]); }, 70);
+      setTimeout(() => {
+        clearInterval(iv); el.classList.remove('spin'); el.innerHTML = symHTML(S[res[i]]);
+        if (i === 2){
+          const same = res[0] === res[1] && res[1] === res[2] ? 3 : (res[0] === res[1] || res[1] === res[2] || res[0] === res[2]) ? 2 : 0;
+          const win = same === 3 ? COST * 12 : same === 2 ? COST * 2 : 0;
+          if (win){ WALLET.add(win); }
+          $('#slotMsg', st).innerHTML = same === 3 ? `🎉 대박! ${S[res[0]].name} 3개! +${win} LMD` : same === 2 ? `2개 일치! +${win} LMD` : '아쉬워요… 한 번 더?';
+          st.querySelector('.slot-machine').classList.toggle('jackpot', same === 3);
+          busy = false;
+        }
+      }, 700 + i * 350);
+    });
+  };
+}
+
+/* ---- 반응 속도 ---- */
+function gReaction(st){
+  const K = 'ri_reaction_best';
+  let best = lget(K, null), state = 'idle', t0 = 0, timer = null;
+  st.innerHTML = `<div class="react"><button class="react-pad idle" id="rPad"><b>클릭해서 시작</b><small>화면이 초록색으로 바뀌는 순간 클릭하세요</small></button>
+    <p class="gnote">최고 기록 <b id="rBest">${best ? best + 'ms' : '—'}</b> · 350ms 이하면 임무 달성</p></div>`;
+  const pad = $('#rPad', st);
+  const set = (cls, title, sub) => { pad.className = 'react-pad ' + cls; pad.innerHTML = `<b>${title}</b><small>${sub}</small>`; };
+  pad.onpointerdown = () => {
+    if (state === 'idle' || state === 'done'){
+      state = 'wait'; set('wait', '기다리세요…', '초록색이 되면 클릭!');
+      timer = setTimeout(() => { state = 'go'; t0 = performance.now(); set('go', '지금!', ''); }, 1200 + Math.random() * 2800);
+    } else if (state === 'wait'){
+      clearTimeout(timer); state = 'done'; set('early', '너무 빨라요!', '다시 하려면 클릭');
+    } else if (state === 'go'){
+      const ms = Math.round(performance.now() - t0); state = 'done';
+      if (!best || ms < best){ best = ms; lset(K, ms); $('#rBest', st).textContent = ms + 'ms'; }
+      if (ms <= 350) MISSION.track('reaction');
+      set('result', `${ms} ms`, ms < 220 ? '번개 같은 반사신경!' : ms < 300 ? '훌륭해요!' : ms <= 350 ? '좋아요!' : '조금 더 빠르게! 다시 하려면 클릭');
+    }
+  };
+}
+
+/* ---- 합성 실험 (수박게임 방식) ---- */
+function mergeArt(ctx, t, x, y, r, item){
+  if (item.imgEl && item.imgEl.complete && item.imgEl.naturalWidth){
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+    ctx.drawImage(item.imgEl, x - r, y - r, r * 2, r * 2); ctx.restore(); return;
+  }
+  const c = item.color || '#888';
+  const g = ctx.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(.25, c); g.addColorStop(1, shade(c, -35));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = Math.max(1.5, r * .06); ctx.strokeStyle = 'rgba(20,21,24,.55)'; ctx.stroke();
+  ctx.save(); ctx.translate(x, y); ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.strokeStyle = 'rgba(20,21,24,.6)'; ctx.lineWidth = Math.max(1, r * .05);
+  const s = r * .5, P = pts => { ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a * s, b * s) : ctx.moveTo(a * s, b * s)); ctx.closePath(); ctx.fill(); ctx.stroke(); };
+  const sh = item.shape;
+  if (sh === 'diamond') P([[0, -1], [.6, 0], [0, 1], [-.6, 0]]);
+  else if (sh === 'rock') P([[-.8, .3], [-.5, -.6], [.2, -.8], [.8, -.2], [.6, .6], [-.2, .8]]);
+  else if (sh === 'drop'){ ctx.beginPath(); ctx.moveTo(0, -s); ctx.quadraticCurveTo(s * .9, s * .2, 0, s * .8); ctx.quadraticCurveTo(-s * .9, s * .2, 0, -s); ctx.fill(); ctx.stroke(); }
+  else if (sh === 'square') P([[-.7, -.7], [.7, -.7], [.7, .7], [-.7, .7]]);
+  else if (sh === 'hex') P([...Array(6)].map((_, i) => [Math.cos(i * Math.PI / 3), Math.sin(i * Math.PI / 3)]));
+  else if (sh === 'cube'){ P([[0, -.9], [.8, -.45], [0, 0], [-.8, -.45]]); P([[-.8, -.45], [0, 0], [0, .9], [-.8, .45]]); P([[.8, -.45], [0, 0], [0, .9], [.8, .45]]); }
+  else if (sh === 'gear'){ ctx.beginPath(); for (let i = 0; i < 16; i++){ const a = i * Math.PI / 8, rr = (i % 2 ? .65 : .95) * s; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(0, 0, s * .3, 0, 7); ctx.fillStyle = shade(c, -20); ctx.fill(); }
+  else if (sh === 'chip'){ P([[-.6, -.6], [.6, -.6], [.6, .6], [-.6, .6]]); ctx.beginPath(); for (let i = -1; i <= 1; i++){ ctx.moveTo(i * s * .4, -s * .6); ctx.lineTo(i * s * .4, -s); ctx.moveTo(i * s * .4, s * .6); ctx.lineTo(i * s * .4, s); } ctx.stroke(); }
+  else if (sh === 'ingot') P([[-.9, .4], [-.6, -.4], [.6, -.4], [.9, .4]]);
+  else if (sh === 'star'){ ctx.beginPath(); for (let i = 0; i < 10; i++){ const a = -Math.PI / 2 + i * Math.PI / 5, rr = (i % 2 ? .45 : 1) * s; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  else if (sh === 'ship') P([[-1, .2], [-.6, -.2], [.1, -.2], [.25, -.7], [.7, -.7], [.8, -.2], [1, .2], [.8, .6], [-.8, .6]]);
+  ctx.restore();
+  if (r > 34){ ctx.fillStyle = 'rgba(20,21,24,.8)'; ctx.font = `700 ${Math.round(r * .22)}px 'Noto Sans KR'`; ctx.textAlign = 'center'; ctx.fillText(item.name, x, y + r * .78); }
+}
+function shade(hex, p){
+  const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  const f = v => Math.max(0, Math.min(255, Math.round(v + v * p / 100)));
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
+function gMerge(st){
+  const ITEMS = (LDB.merge.length >= 5 ? LDB.merge : DEFAULT_MERGE).slice(0, 11);
+  ITEMS.forEach(it => { if (it.img && !it.imgEl){ it.imgEl = new Image(); it.imgEl.src = it.img; } });
+  const N = ITEMS.length, W = 380, H = 560, LINE = 92;
+  const RAD = [...Array(N)].map((_, i) => Math.round(15 + i * (88 - 15) / (N - 1)));
+  const PTS = [...Array(N)].map((_, i) => (i + 1) * (i + 2) / 2);
+  const BEST_K = 'ri_merge_best';
+  st.innerHTML = `<div class="merge">
+    <div class="merge-side">
+      <div class="panel"><div class="panel-h"><b>점수</b><small>SCORE</small></div><div class="mscore" id="mScore">0</div><div class="mbest">최고 <b id="mBest">${lget(BEST_K, 0)}</b></div></div>
+      <div class="panel"><div class="panel-h"><b>다음</b><small>NEXT</small></div><canvas id="mNext" width="80" height="80"></canvas></div>
+      <div class="panel mchain"><div class="panel-h"><b>합성 순서</b><small>CHAIN</small></div><div id="mChain"></div></div>
+    </div>
+    <div class="merge-box"><canvas id="mCv" width="${W}" height="${H}"></canvas>
+      <div class="merge-over" id="mOver" hidden></div></div>
+  </div>
+  <p class="gnote">같은 재료끼리 부딪히면 다음 단계로 합성돼요. 위쪽 점선을 넘겨 쌓이면 실험 종료. 100점마다 1 LMD.</p>`;
+  const cv = $('#mCv', st), ctx = cv.getContext('2d'), nx = $('#mNext', st).getContext('2d');
+  $('#mChain', st).innerHTML = ITEMS.map((it, i) => `<span><canvas width="34" height="34" data-i="${i}"></canvas>${esc(it.name)}</span>`).join('');
+  st.querySelectorAll('#mChain canvas').forEach(c => { const k = c.getContext('2d'); const i = +c.dataset.i; const draw = () => { k.clearRect(0, 0, 34, 34); mergeArt(k, i, 17, 17, 15, ITEMS[i]); }; draw(); if (ITEMS[i].imgEl) ITEMS[i].imgEl.addEventListener('load', draw); });
+  let bodies = [], score = 0, cur = 0, next = 0, aimX = W / 2, canDrop = true, over = false, overT = 0, uid = 0, raf;
+  const rnd = () => Math.floor(Math.random() * Math.min(5, N));
+  cur = rnd(); next = rnd();
+  const drawNext = () => { nx.clearRect(0, 0, 80, 80); mergeArt(nx, next, 40, 40, Math.min(34, RAD[next]), ITEMS[next]); };
+  drawNext();
+  const setScore = () => { $('#mScore', st).textContent = score; };
+  const pos = e => { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; };
+  cv.onpointermove = e => { aimX = pos(e); };
+  cv.onpointerdown = e => {
+    aimX = pos(e);
+    if (!canDrop || over) return;
+    const r = RAD[cur], x = Math.max(r, Math.min(W - r, aimX));
+    bodies.push({ x, y: r + 4, vx: 0, vy: 0, r, t: cur, id: uid++, born: performance.now() });
+    cur = next; next = rnd(); drawNext(); canDrop = false; setTimeout(() => canDrop = true, 450);
+  };
+  const step = () => {
+    const G = .32;
+    for (const b of bodies){ b.vy += G; b.vx *= .995; b.vy *= .995; b.x += b.vx; b.y += b.vy;
+      if (b.x < b.r){ b.x = b.r; b.vx *= -.3; } if (b.x > W - b.r){ b.x = W - b.r; b.vx *= -.3; }
+      if (b.y > H - b.r){ b.y = H - b.r; b.vy *= -.15; b.vx *= .92; } }
+    for (let it = 0; it < 4; it++){
+      for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++){
+        const a = bodies[i], b = bodies[j]; if (a.dead || b.dead) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || .01, min = a.r + b.r;
+        if (d >= min) continue;
+        if (a.t === b.t){
+          a.dead = b.dead = true;
+          if (a.t < N - 1){ const t = a.t + 1; bodies.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vx: (a.vx + b.vx) / 2, vy: (a.vy + b.vy) / 2 - 1, r: RAD[t], t, id: uid++, born: performance.now(), pop: 1 }); score += PTS[t]; }
+          else score += PTS[N - 1] * 2;
+          setScore(); continue;
+        }
+        const nxv = dx / d, nyv = dy / d, ov = min - d, ma = a.r * a.r, mb = b.r * b.r, tot = ma + mb;
+        a.x -= nxv * ov * mb / tot; a.y -= nyv * ov * mb / tot; b.x += nxv * ov * ma / tot; b.y += nyv * ov * ma / tot;
+        const rv = (b.vx - a.vx) * nxv + (b.vy - a.vy) * nyv;
+        if (rv < 0){ const imp = -(1.1) * rv / (1 / ma + 1 / mb); a.vx -= imp * nxv / ma; a.vy -= imp * nyv / ma; b.vx += imp * nxv / mb; b.vy += imp * nyv / mb; }
+      }
+      bodies = bodies.filter(b => !b.dead);
+    }
+    const now = performance.now();
+    const danger = bodies.some(b => now - b.born > 1500 && b.y - b.r < LINE && Math.abs(b.vy) < 1.5);
+    overT = danger ? overT + 1 : 0;
+    if (overT > 90) end();
+  };
+  const render = () => {
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(224,67,44,.6)'; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(0, LINE); ctx.lineTo(W, LINE); ctx.stroke(); ctx.setLineDash([]);
+    if (!over){
+      const r = RAD[cur], x = Math.max(r, Math.min(W - r, aimX));
+      ctx.strokeStyle = 'rgba(35,180,230,.35)'; ctx.beginPath(); ctx.moveTo(x, r + 4); ctx.lineTo(x, H); ctx.stroke();
+      ctx.globalAlpha = canDrop ? 1 : .4; mergeArt(ctx, cur, x, r + 4, r, ITEMS[cur]); ctx.globalAlpha = 1;
+    }
+    for (const b of bodies){ let r = b.r; if (b.pop){ r *= 1 + .25 * b.pop; b.pop = Math.max(0, b.pop - .08); } mergeArt(ctx, b.t, b.x, b.y, r, ITEMS[b.t]); }
+    if (overT > 0){ ctx.fillStyle = `rgba(224,67,44,${Math.min(.25, overT / 360)})`; ctx.fillRect(0, 0, W, LINE); }
+  };
+  const loop = () => { if (!document.body.contains(cv)){ cancelAnimationFrame(raf); return; } if (!over){ step(); step(); } render(); raf = requestAnimationFrame(loop); };
+  function end(){
+    over = true;
+    const best = Math.max(score, lget(BEST_K, 0)); lset(BEST_K, best); $('#mBest', st).textContent = best;
+    const coin = Math.floor(score / 100);
+    if (coin) WALLET.add(coin, '합성 실험 보상');
+    if (score >= 800) MISSION.track('merge');
+    const o = $('#mOver', st); o.hidden = false;
+    o.innerHTML = `<b>실험 종료</b><p>점수 ${score}${coin ? ` · +${coin} LMD` : ''}</p><button class="btn" id="mAgain">다시 하기</button>`;
+    $('#mAgain', st).onclick = () => gMerge(st);
+  }
+  loop();
+}
+
+/* ---- 짝맞추기 ---- */
+function gMemory(st){
+  const S = (LDB.slot.length >= 8 ? LDB.slot : DEFAULT_SLOT).slice(0, 8);
+  const deck = shuffle([...S.keys(), ...S.keys()], Math.random);
+  let open = [], matched = 0, moves = 0, lock = false, t0 = 0;
+  st.innerHTML = `<div class="memory"><div class="mem-info">시도 <b id="memMoves">0</b> · 찾은 짝 <b id="memPairs">0</b>/8</div>
+    <div class="mem-grid">${deck.map((k, i) => `<button class="mem" data-i="${i}"><span class="back">R.I.</span><span class="face">${symHTML(S[k])}</span></button>`).join('')}</div></div>`;
+  st.querySelectorAll('.mem').forEach(c => c.onclick = () => {
+    if (lock || c.classList.contains('open') || c.classList.contains('done')) return;
+    if (!t0) t0 = performance.now();
+    c.classList.add('open'); open.push(c);
+    if (open.length < 2) return;
+    moves++; $('#memMoves', st).textContent = moves;
+    const [a, b] = open;
+    if (deck[a.dataset.i] === deck[b.dataset.i]){
+      a.classList.add('done'); b.classList.add('done'); open = []; matched++; $('#memPairs', st).textContent = matched;
+      if (matched === 8){
+        const sec = Math.round((performance.now() - t0) / 1000);
+        MISSION.track('memory');
+        const coin = moves <= 12 ? 10 : moves <= 18 ? 5 : 2; WALLET.add(coin, '짝맞추기 클리어');
+        st.insertAdjacentHTML('beforeend', `<div class="gresult">클리어! ${moves}번 시도 · ${sec}초 <button class="btn sm" id="memAgain">다시 하기</button></div>`);
+        $('#memAgain', st).onclick = () => gMemory(st);
+      }
+    } else { lock = true; setTimeout(() => { a.classList.remove('open'); b.classList.remove('open'); open = []; lock = false; }, 750); }
+  });
+}
+
+/* ---- 코드 해독 (업다운) ---- */
+function gUpdown(st){
+  const ans = 1 + Math.floor(Math.random() * 100), MAX = 7;
+  let tries = 0, lo = 1, hi = 100, done = false;
+  st.innerHTML = `<div class="updown">
+    <div class="ud-screen"><small>SECURITY LOCK</small><b id="udMsg">1 ~ 100 사이의 코드를 입력하세요</b><div class="ud-range" id="udRange">1 — 100</div></div>
+    <form id="udForm"><input id="udIn" type="number" min="1" max="100" inputmode="numeric" placeholder="숫자" required><button class="btn">입력</button></form>
+    <div class="ud-tries" id="udTries">${'<i></i>'.repeat(MAX)}</div>
+    <div class="ud-log" id="udLog"></div></div>`;
+  $('#udForm', st).onsubmit = e => {
+    e.preventDefault(); if (done) return;
+    const v = +$('#udIn', st).value; if (!(v >= 1 && v <= 100)) return;
+    tries++; st.querySelectorAll('#udTries i')[tries - 1].classList.add('used');
+    let msg;
+    if (v === ans){ done = true; msg = `해독 성공! 코드는 ${ans} (${tries}번 만에)`; MISSION.track('updown'); WALLET.add(Math.max(2, (MAX - tries + 1) * 2), '코드 해독 성공'); }
+    else if (v < ans){ lo = Math.max(lo, v + 1); msg = `${v}보다 커요 ▲`; }
+    else { hi = Math.min(hi, v - 1); msg = `${v}보다 작아요 ▼`; }
+    if (!done && tries >= MAX){ done = true; msg = `잠금! 정답은 ${ans}였어요`; }
+    $('#udMsg', st).textContent = msg; $('#udRange', st).textContent = `${lo} — ${hi}`;
+    $('#udLog', st).insertAdjacentHTML('afterbegin', `<span>${v}</span>`);
+    $('#udIn', st).value = ''; $('#udIn', st).focus();
+    if (done) st.querySelector('.updown').insertAdjacentHTML('beforeend', `<button class="btn sm" id="udAgain">다시 하기</button>`), $('#udAgain', st).onclick = () => gUpdown(st);
+  };
 }
 
 /* ======================= BOOT ======================= */
@@ -1205,7 +1672,7 @@ async function boot(){
   const startBtn = $('#startBtn');
   startBtn.disabled = true;
 
-  const [ops, wb, wbRes, evRows, cafeRows, shipRows, bgmRows, wRows, nRows, sRows] = await Promise.all([
+  const [ops, wb, wbRes, evRows, cafeRows, shipRows, bgmRows, wRows, nRows, sRows, fRows, slRows, mgRows] = await Promise.all([
     getCSV(sheetURL(TABS.operators) || CFG.OPERATOR_SHEET_URL, 'data/operators.csv'),
     getCSV(sheetURL(TABS.whiteboard) || CFG.WHITEBOARD_SHEET_URL, 'data/whiteboard.csv'),
     getSheet(TABS.whiteboardResponses, true),
@@ -1214,7 +1681,16 @@ async function boot(){
     getTab(TABS.weather, ['날씨', '아이콘'], 'data/weather.csv'),
     getTab(TABS.news, ['분류', '내용'], 'data/news.csv'),
     getTab(TABS.shop, ['이름', '가격', '이미지'], 'data/shop.csv'),
+    getTab(TABS.fortune, ['등급', '내용'], 'data/fortune.csv'),
+    getTab(TABS.slot, ['이름', '이미지'], 'data/slot.csv'),
+    getTab(TABS.merge, ['단계', '이름'], 'data/merge.csv'),
   ]);
+  LDB.fortune = fRows.map(r => ({ grade: col(r, '등급'), text: col(r, '내용') })).filter(x => x.grade && x.text);
+  const sl = slRows.map(r => ({ name: col(r, '이름'), img: col(r, '이미지') })).filter(x => x.img);
+  if (sl.length >= 3) LDB.slot = sl;
+  const mg = mgRows.map((r, i) => Object.assign({}, DEFAULT_MERGE[i] || DEFAULT_MERGE[DEFAULT_MERGE.length - 1], { name: col(r, '이름') || (DEFAULT_MERGE[i] || {}).name, img: col(r, '이미지') }))
+    .filter(x => x.name);
+  if (mg.length >= 5) LDB.merge = mg;
   const toTracks = rows => rows.map(r => ({ title: col(r, '제목', 'title', '곡명'), url: col(r, '주소', 'url', '링크', 'link') })).filter(t => t.url);
   let tracks = toTracks(bgmRows);
   if (!tracks.length){ try { tracks = toTracks(parseCSV(await getText('data/bgm.csv'))); } catch (e){} }

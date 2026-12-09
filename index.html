@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Oswald:wght@300;400;500;600&family=Nanum+Pen+Script&family=Gaegu:wght@400;700&family=Hi+Melody&family=Gamja+Flower&family=Poor+Story&family=East+Sea+Dokdo&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261209i">
+<link rel="stylesheet" href="css/style.css?v=20261209j">
 </head>
 <body>
 
@@ -35,7 +35,13 @@
 <div id="app" class="app" hidden>
   <header class="topbar">
     <div class="tb-left">
-      <div class="tb-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+      <svg class="tb-emblem" viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M24 3 42 13.5v21L24 45 6 34.5v-21Z" fill="none" stroke="#fff" stroke-width="2.4"/>
+        <path d="M24 9.5 36.5 16.8v14.4L24 38.5 11.5 31.2V16.8Z" fill="none" stroke="#fff" stroke-width="1" opacity=".45"/>
+        <path d="M24 14 31 24 24 34 17 24Z" fill="#ffcf1f"/>
+        <path d="M24 19.5 27.2 24 24 28.5 20.8 24Z" fill="#1d1e21"/>
+        <path d="M6 24h7M35 24h7" stroke="#23b4e6" stroke-width="2.4"/>
+      </svg>
       <div class="tb-title"><b id="siteTitle">로도스 아일랜드</b><small>TERMINAL · ONLINE</small></div>
     </div>
     <div class="tb-date">
@@ -94,8 +100,12 @@
       </a>
       <a class="tile tile-cal" href="#/calendar">
         <span class="t-en">CALENDAR</span>
-        <span class="cal-mini"><b id="miniMonth">12</b><i id="miniDay">09</i></span>
-        <span class="t-ko">캘린더</span>
+        <span class="calt">
+          <span class="calt-head"><b id="calMon">DEC</b><i id="calYear">1102</i></span>
+          <span class="calt-day"><b id="miniDay">09</b><i id="calDow">수요일</i></span>
+          <span class="calt-week" id="calWeek"></span>
+          <span class="calt-note" id="calNote"></span>
+        </span>
       </a>
       <a class="tile tile-map" href="#/map">
         <span class="t-ico">
@@ -133,6 +143,14 @@
         <span class="t-en">WHITEBOARD</span>
         <span class="t-sub" id="wbSub"></span>
       </a>
+      <a class="tile tile-lounge" href="#/lounge">
+        <span class="t-ico">
+          <svg viewBox="0 0 48 48"><path d="M8 18h26v10a13 13 0 0 1-26 0Z M34 21h4a5 5 0 0 1 0 10h-5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M15 6c-2 3 2 5 0 8M23 6c-2 3 2 5 0 8M6 44h32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </span>
+        <span class="t-ko">휴게실</span>
+        <span class="t-en">LOUNGE</span>
+        <span class="t-sub" id="loungeSub"></span>
+      </a>
     </nav>
 
     <a class="news" id="news" href="#/calendar">
@@ -157,7 +175,7 @@
 </div>
 
 <audio id="voice" preload="none"></audio>
-<script src="js/config.js?v=20261209i"></script>
-<script src="js/app.js?v=20261209i"></script>
+<script src="js/config.js?v=20261209j"></script>
+<script src="js/app.js?v=20261209j"></script>
 </body>
 </html>
