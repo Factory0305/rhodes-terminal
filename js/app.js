@@ -321,6 +321,7 @@ function setImg(img, src){
 
 function renderHome(){
   const t = TODAY;
+  const dcb = $('#dataCode'); if (dcb) dcb.onclick = openSaveCode;
   renderCalTile();
   const pk = pickupOp(), gg = lget(GACHA_KEY, null);
   $('#pickTag').innerHTML = pk ? `<em>PICK UP</em>${esc(pk.name)} <i>${stars(rarityOf(pk))}</i>` : '';
@@ -628,6 +629,62 @@ function wbItem(n, r, opts = {}){
 }
 
 let wbDraw = null;
+/* 낙서 옮기기·지우기: 이 브라우저에만 저장 */
+const WB_EDIT_KEY = 'ri_wb_edit_v1';
+function wbEdits(){ try { const s = JSON.parse(localStorage.getItem(WB_EDIT_KEY)); if (s && s.moved && s.hidden) return s; } catch (e){} return { moved: {}, hidden: {} }; }
+function wbSaveEdits(s){ try { localStorage.setItem(WB_EDIT_KEY, JSON.stringify(s)); } catch (e){} }
+function wbKey(n){ return (n.type === 'sticker' ? 's|' + n.k : 'n|' + (n.text || '')) + '|' + (n.author || '') + '|' + (n.day || ''); }
+function wbEditMode(body, board){
+  const btn = $('#wbEdit', body), reset = $('#wbReset', body), note = $('#wbNote', body);
+  if (!btn) return;
+  const baseNote = note.textContent;
+  let on = false;
+  const count = () => { const s = wbEdits(); return Object.keys(s.moved).length + Object.keys(s.hidden).length; };
+  const paint = () => {
+    board.classList.toggle('wb-editing', on);
+    btn.textContent = on ? '✓ 편집 끝내기' : '✋ 낙서 옮기기 · 지우기';
+    btn.classList.toggle('on', on);
+    reset.hidden = !count();
+    note.textContent = on ? '낙서를 끌어서 옮기고 ✕로 지울 수 있어요 · 내 화면에만 적용되고 다른 사람에게는 그대로 보여요' : baseNote;
+    board.querySelectorAll('[data-key]').forEach(el => {
+      let x = el.querySelector(':scope > .wb-del');
+      if (on && !x){ x = document.createElement('button'); x.className = 'wb-del'; x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', '이 낙서 지우기'); el.appendChild(x); }
+    });
+  };
+  btn.onclick = () => {
+    on = !on;
+    if (on){ const pen = $('#wbCanvas', board); if (pen && !pen.classList.contains('off')) $('#wbToggle', body).click(); }
+    paint();
+  };
+  reset.onclick = () => { localStorage.removeItem(WB_EDIT_KEY); renderWhiteboard(body); };
+  let drag = null;
+  board.addEventListener('pointerdown', e => {
+    if (!on) return;
+    const el = e.target.closest('.wb-item,.wb-doodle'); if (!el || !el.dataset.key || el.classList.contains('wb-ghost')) return;
+    if (e.target.closest('.wb-del')){
+      e.preventDefault(); el.hidden = true;
+      const s = wbEdits(); s.hidden[el.dataset.key] = 1; wbSaveEdits(s); paint(); return;
+    }
+    e.preventDefault();
+    const b = board.getBoundingClientRect();
+    drag = { el, b, dx: e.clientX - b.left - parseFloat(el.style.left) / 100 * b.width, dy: e.clientY - b.top - parseFloat(el.style.top) / 100 * b.height, id: e.pointerId };
+    el.classList.add('wb-dragging'); el.setPointerCapture && el.setPointerCapture(e.pointerId);
+  });
+  board.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { el, b } = drag;
+    const x = Math.max(0, Math.min(96, (e.clientX - b.left - drag.dx) / b.width * 100));
+    const y = Math.max(0, Math.min(94, (e.clientY - b.top - drag.dy) / b.height * 100));
+    el.style.left = x + '%'; el.style.top = y + '%';
+  });
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { el } = drag; el.classList.remove('wb-dragging'); drag = null;
+    const s = wbEdits(); s.moved[el.dataset.key] = [+parseFloat(el.style.left).toFixed(2), +parseFloat(el.style.top).toFixed(2)]; wbSaveEdits(s); paint();
+  };
+  board.addEventListener('pointerup', end); board.addEventListener('pointercancel', end);
+  paint();
+}
 const wbState = { mode: 'note', color: 'black', font: 'pen', size: 'M', sticker: 'star', stSize: 'M', rot: 0, x: 38, y: 40 };
 function renderWhiteboard(body){
   const t = TODAY;
@@ -636,7 +693,9 @@ function renderWhiteboard(body){
     <div class="wb-tools">
       <button class="btn sm ghost" id="wbToggle">✎ 펜으로 그리기</button>
       <button class="btn sm ghost" id="wbClear">펜 지우기</button>
-      <span class="note">펜 그림은 저장되지 않아요 · 붙인 낙서와 스티커는 모두에게 공개됩니다</span>
+      <button class="btn sm ghost" id="wbEdit">✋ 낙서 옮기기 · 지우기</button>
+      <button class="btn sm ghost" id="wbReset" hidden>원래대로</button>
+      <span class="note" id="wbNote">펜 그림은 저장되지 않아요 · 붙인 낙서와 스티커는 모두에게 공개됩니다</span>
     </div>
     <div class="wb-frame"><div class="wb-scroll"><div class="wb-board" id="wbBoard">
       <div class="wb-date">${t.m}/${t.d} (${DOW_KO[t.dow]})</div>
@@ -683,6 +742,7 @@ function renderWhiteboard(body){
   const add = el => board.insertBefore(el, canvasEl);
   const r = rng('wb|' + t.key);
   const items = pickNotes(r);
+  const ed = wbEdits();
 
   // 위치가 없는 낙서는 격자에 흩뿌리기
   const loose = items.filter(n => n.x == null || n.y == null);
@@ -695,8 +755,12 @@ function renderWhiteboard(body){
     n._loose = true;
   });
   items.forEach(n => {
+    const key = wbKey(n);
     const el = wbItem(n, r);
     if (n.type === 'note') el.style.maxWidth = Math.min(n._loose ? 100 / cols - 3 : 30, 98 - n.x) + '%';
+    el.dataset.key = key;
+    if (ed.hidden[key]) el.hidden = true;
+    if (ed.moved[key]){ el.style.left = ed.moved[key][0] + '%'; el.style.top = ed.moved[key][1] + '%'; }
     add(el);
   });
 
@@ -706,8 +770,12 @@ function renderWhiteboard(body){
     d.className = 'wb-doodle';
     d.style.cssText = `left:${4 + r() * 86}%;top:${8 + r() * 78}%;width:${5 + r() * 4}cqw;transform:rotate(${(r() - .5) * 40}deg)`;
     d.innerHTML = pick(DOODLES, r)(pick(Object.values(MARKER).slice(0, 4), r));
+    const key = 'doodle|' + t.key + '|' + i; d.dataset.key = key;
+    if (ed.hidden[key]) d.hidden = true;
+    if (ed.moved[key]){ d.style.left = ed.moved[key][0] + '%'; d.style.top = ed.moved[key][1] + '%'; }
     add(d);
   }
+  wbEditMode(body, board);
 
   /* ---- 펜 (저장 안 됨) ---- */
   const cv = canvasEl, ctx = cv.getContext('2d');
@@ -953,6 +1021,71 @@ function guideChip(name){
     <span><small>GUIDE</small><b>${esc(name || '안내 담당')}</b></span></div>`;
 }
 
+/* ======================= 기록 저장 코드 ======================= */
+const SAVE_SKIP = ['ri_started'];
+const b64u = {
+  enc: u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
+  dec: str => { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; },
+};
+async function zip(u8, mode){
+  if (!window.CompressionStream) return null;
+  const S = mode === 'c' ? new CompressionStream('deflate-raw') : new DecompressionStream('deflate-raw');
+  return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(S)).arrayBuffer());
+}
+async function makeSaveCode(){
+  const data = {};
+  for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (k.startsWith('ri_') && !SAVE_SKIP.includes(k)) data[k] = localStorage.getItem(k); }
+  const raw = new TextEncoder().encode(JSON.stringify({ v: 1, t: Date.now(), d: data }));
+  const z = await zip(raw, 'c').catch(() => null);
+  return z ? 'RI1-' + b64u.enc(z) : 'RI0-' + b64u.enc(raw);
+}
+async function readSaveCode(code){
+  code = (code || '').replace(/\s+/g, '');
+  const m = code.match(/^RI([01])-([A-Za-z0-9_-]+)$/); if (!m) throw new Error('코드 형식이 맞지 않아요.');
+  let u = b64u.dec(m[2]);
+  if (m[1] === '1'){ u = await zip(u, 'd'); if (!u) throw new Error('이 브라우저는 압축 코드를 풀 수 없어요.'); }
+  const o = JSON.parse(new TextDecoder().decode(u));
+  if (!o || typeof o.d !== 'object') throw new Error('코드 내용이 비어 있어요.');
+  return o;
+}
+function openSaveCode(){
+  const ov = document.createElement('div'); ov.className = 'sg dc';
+  ov.innerHTML = `<div class="sg-box">
+    <div class="sg-h"><div><small>LOCAL DATA · SAVE CODE</small><b>기록 저장 · 불러오기</b><span>LMD, 임무·업무, 헤드헌팅 보유 기록, 상점 가방, 게임 최고 기록, 화이트보드 편집 등</span></div><button class="sg-x" aria-label="닫기">✕</button></div>
+    <div class="sg-stage dc-body">
+      <p class="dc-warn">이 사이트는 서버에 아무것도 저장하지 않아요. 모든 기록은 지금 쓰는 브라우저의 캐시(로컬 저장소)에만 남기 때문에, 캐시를 지우거나 다른 기기·브라우저로 들어오면 보이지 않아요. 저장 코드를 복사해 두면 어디서든 불러올 수 있어요.</p>
+      <section><h4>1. 저장 코드 만들기</h4>
+        <textarea id="dcOut" readonly placeholder="만드는 중…"></textarea>
+        <div class="dc-row"><button class="btn" id="dcCopy">코드 복사</button><span id="dcInfo"></span></div></section>
+      <section><h4>2. 코드로 불러오기</h4>
+        <textarea id="dcIn" placeholder="RI1- 로 시작하는 코드를 붙여 넣으세요"></textarea>
+        <div class="dc-row"><button class="btn dark" id="dcLoad">불러오기</button><span id="dcMsg">불러오면 지금 이 브라우저의 기록은 코드 내용으로 바뀌어요.</span></div></section>
+    </div></div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  $('.sg-x', ov).onclick = close; ov.onclick = e => { if (e.target === ov) close(); };
+  const out = $('#dcOut', ov);
+  makeSaveCode().then(c => { out.value = c; $('#dcInfo', ov).textContent = `${c.length.toLocaleString()}자 · ${new Date().toLocaleString('ko-KR')} 기준`; });
+  $('#dcCopy', ov).onclick = async () => {
+    out.select();
+    try { await navigator.clipboard.writeText(out.value); } catch (e){ document.execCommand('copy'); }
+    $('#dcInfo', ov).textContent = '복사했어요. 메모장 같은 곳에 보관해 두세요.';
+  };
+  $('#dcLoad', ov).onclick = async () => {
+    const msg = $('#dcMsg', ov);
+    try {
+      const o = await readSaveCode($('#dcIn', ov).value);
+      const keys = Object.keys(o.d).filter(k => k.startsWith('ri_'));
+      const when = o.t ? new Date(o.t).toLocaleString('ko-KR') : '알 수 없음';
+      if (!confirm(`${when}에 만든 코드예요. 기록 ${keys.length}개로 지금 기록을 바꿀까요?`)) return;
+      for (let i = localStorage.length - 1; i >= 0; i--){ const k = localStorage.key(i); if (k.startsWith('ri_') && !SAVE_SKIP.includes(k)) localStorage.removeItem(k); }
+      keys.forEach(k => localStorage.setItem(k, String(o.d[k])));
+      msg.textContent = '불러왔어요. 새로고침합니다…';
+      setTimeout(() => location.reload(), 600);
+    } catch (e){ msg.textContent = '불러오지 못했어요: ' + (e.message || '코드를 확인해 주세요.'); msg.classList.add('err'); }
+  };
+}
+
 function renderMap(body){
   const rooms = DB.ship;
   body.innerHTML = `
@@ -1011,7 +1144,6 @@ function renderMap(body){
     info.innerHTML = `
       <div class="tag">${esc(rm.en || '')}</div>
       <h3>${esc(rm.name)}</h3>
-      ${rm.guide ? guideChip(rm.guide) : ''}
       <div class="map-desc">${(rm.desc || '').split(/\n+/).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}</div>
       ${g ? `<div class="zone-duty ${done ? 'done' : ''}"><small>구역 업무</small><b>${esc(SHIP_GAMES[g].name)}</b><span>${esc(SHIP_GAMES[g].goal)}</span>
         <button class="btn" id="zoneGo">${done ? '다시 하기 (보상 받음)' : `업무 시작 · ${SHIP_GAMES[g].reward} LMD`}</button></div>` : ''}

@@ -194,6 +194,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   grid-template-columns:repeat(6,1fr);
   grid-template-rows:repeat(2,minmax(80px,13vh)) repeat(2,minmax(70px,12vh));
   padding:18px 0 80px;
+  grid-auto-rows:auto;
 }
 .tile{
   position:relative;overflow:hidden;display:block;
@@ -1190,3 +1191,26 @@ img.ff{position:absolute;max-width:none}
   .map-stage{padding:10px}
   .map-legend{display:none}
 }
+
+/* ======================= 기록 안내 · 저장 코드 ======================= */
+.data-note{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:10px 14px;background:rgba(255,255,255,.72);border-left:4px solid #23b4e6;font-size:12.5px;color:var(--ink2);line-height:1.5;backdrop-filter:blur(4px)}
+.data-note p{margin:0;flex:1}
+.data-note b{color:var(--ink)}
+.dn-ico{flex:none;width:22px;height:22px;border-radius:50%;background:#23b4e6;color:#fff;font:700 13px Georgia,serif;display:flex;align-items:center;justify-content:center;font-style:italic}
+.data-note button{flex:none;background:var(--ink);color:#fff;font-size:12px;font-weight:700;padding:8px 12px;white-space:nowrap}
+.data-note button:hover{background:#23b4e6}
+.dc-body{gap:16px;min-height:0}
+.dc-warn{margin:0;font-size:13px;line-height:1.7;color:#d6d9de;background:rgba(35,180,230,.1);border-left:3px solid #23b4e6;padding:10px 12px}
+.dc-body h4{font-size:14px;margin:0 0 6px;color:var(--accent)}
+.dc-body textarea{width:100%;height:84px;resize:vertical;background:#15161a;color:#e8e8e8;border:1px solid #3a3c42;padding:8px;font:12px/1.4 ui-monospace,Menlo,monospace;word-break:break-all}
+.dc-row{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:12px;color:#9ea3aa;flex-wrap:wrap}
+.dc-row .btn{margin:0}
+#dcMsg.err{color:#ff7a66}
+@media (max-width:520px){ .data-note{flex-wrap:wrap} .data-note button{width:100%} }
+
+/* 화이트보드 편집 */
+.wb-tools .btn.on{background:var(--accent);color:var(--ink);border-color:var(--accent)}
+.wb-editing [data-key]{cursor:grab;touch-action:none;outline:1.5px dashed rgba(35,120,200,.55);outline-offset:3px;user-select:none;pointer-events:auto}
+.wb-dragging{cursor:grabbing!important;z-index:30;opacity:.85}
+.wb-del{display:none;position:absolute;right:-12px;top:-12px;width:24px;height:24px;border-radius:50%;background:#e0432c;color:#fff;font-size:12px;line-height:24px;text-align:center;padding:0;z-index:5;box-shadow:0 2px 6px rgba(0,0,0,.3);font-family:sans-serif}
+.wb-editing .wb-del{display:block}
