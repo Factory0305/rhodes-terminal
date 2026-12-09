@@ -205,7 +205,8 @@ const DB = { ops: [], wb: [], events: [], cafe: {}, ship: [], weather: [], news:
 /* 시트에 탭이 없으면 구글이 첫 번째 탭을 대신 돌려주므로, 필요한 열이 있는지 확인하고 없으면 data/ 파일 사용 */
 async function getTab(tab, mustHave, local){
   const rows = await getSheet(tab);
-  if (rows.length && mustHave in rows[0]) return rows;
+  const need = [].concat(mustHave);
+  if (rows.length && need.every(k => k in rows[0]) && !('타임스탬프' in rows[0])) return rows;
   try { return parseCSV(await getText(local)); } catch (e){ return []; }
 }
 let ASSIST = null;
@@ -1210,9 +1211,9 @@ async function boot(){
     getSheet(TABS.whiteboardResponses, true),
     getSheet(TABS.events), getSheet(TABS.cafeteria), getSheet(TABS.ship),
     getSheet(TABS.bgm, false, CFG.BGM_SHEET_ID || CFG.DATA_SHEET_ID),
-    getTab(TABS.weather, '날씨', 'data/weather.csv'),
-    getTab(TABS.news, '내용', 'data/news.csv'),
-    getTab(TABS.shop, '가격', 'data/shop.csv'),
+    getTab(TABS.weather, ['날씨', '아이콘'], 'data/weather.csv'),
+    getTab(TABS.news, ['분류', '내용'], 'data/news.csv'),
+    getTab(TABS.shop, ['이름', '가격', '이미지'], 'data/shop.csv'),
   ]);
   const toTracks = rows => rows.map(r => ({ title: col(r, '제목', 'title', '곡명'), url: col(r, '주소', 'url', '링크', 'link') })).filter(t => t.url);
   let tracks = toTracks(bgmRows);
