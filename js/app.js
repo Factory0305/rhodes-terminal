@@ -189,7 +189,9 @@ function rowsToEvents(rows){
   }).filter(e => e.title && e.choices.length);
 }
 function rowsToShip(rows){
+  const hasGame = rows.length && Object.keys(rows[0]).some(k => /^(게임|game|미니게임)$/i.test(k));
   return rows.map(r => ({ id: col(r, 'ID', 'id'), name: col(r, '이름', 'name'), en: col(r, '영문', 'en'), desc: col(r, '설명', 'desc'),
+    guide: col(r, '안내', 'guide'), game: hasGame ? col(r, '게임', 'game', '미니게임') : undefined,
     link: col(r, '링크', 'link'), x: +col(r, 'x'), y: +col(r, 'y'), w: +col(r, 'w'), h: +col(r, 'h') }))
     .filter(r => r.id && r.name && r.w > 0 && r.h > 0);
 }
@@ -326,6 +328,7 @@ function renderHome(){
   rs.textContent = gd ? '오늘 모집 완료' : '오늘 10연차 가능'; rs.classList.toggle('done', !!gd);
   const ms = MISSION.state(); const md = MISSIONS.filter(m => (ms.prog[m.id] || 0) >= m.goal).length;
   $('#loungeSub').textContent = `임무 ${md}/${MISSIONS.length}`;
+  const sd = shipDuties().length; $('#mapSub').textContent = sd ? `업무 ${DUTY.count()}/${sd}` : '';
   $('#pageDate').textContent = `${disp(t.m, t.d)} ${DOW_EN[t.dow]}`;
 
   ASSIST = assistantFor(t.y, t.m, t.d);
@@ -904,49 +907,377 @@ function renderEncounter(body){
 }
 
 /* ======================= SHIP MAP ======================= */
+/* ======================= SHIP MAP + 구역 업무(미니게임) ======================= */
+const SHIP_GAMES = {
+  signal: { name: '통신 신호 동기화', goal: '신호 순서를 기억해 6단계까지 따라 입력', reward: 20 },
+  pills:  { name: '약품 분류',        goal: '30초 안에 약품 20개를 맞는 보관함에 분류', reward: 20 },
+  aim:    { name: '사격 훈련',        goal: '30초 안에 표적 25개 명중', reward: 20 },
+  calib:  { name: '장비 영점 조정',   goal: '10회 중 7회 이상 정비 구간에 맞추기', reward: 15 },
+  serve:  { name: '배식 업무',        goal: '45초 안에 주문 6건을 정확히 배식', reward: 15 },
+  pipes:  { name: '동력 회로 복구',   goal: '회로를 돌려 동력원과 엔진을 연결', reward: 20 },
+};
+const SHIP_DEFAULT_GAME = { command: 'signal', control: 'signal', clinical: 'pills', medical: 'pills', training: 'aim', armory: 'calib',
+  cafeteria: 'serve', cafe: 'serve', engineering: 'pipes', eng: 'pipes' };
+const DUTY_BONUS = 40;
+const gameOf = rm => (rm.game && SHIP_GAMES[rm.game]) ? rm.game : (rm.game === undefined ? SHIP_DEFAULT_GAME[rm.id] || '' : '');
+const shipDuties = () => DB.ship.map(rm => ({ rm, g: gameOf(rm) })).filter(x => x.g);
+
+const DUTY = (() => {
+  const KEY = 'ri_ship_duty_v1';
+  const load = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.date === TODAY.key) return s; } catch (e){} return { date: TODAY.key, done: {}, best: {}, bonus: false }; };
+  const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e){} };
+  return {
+    state: load,
+    count(){ const s = load(); return shipDuties().filter(d => s.done[d.g]).length; },
+    complete(g){
+      const s = load(), gm = SHIP_GAMES[g]; if (!gm || s.done[g]) return false;
+      s.done[g] = true; save(s); WALLET.add(gm.reward, gm.name);
+      const all = shipDuties();
+      if (!s.bonus && all.length && all.every(d => s.done[d.g])){ s.bonus = true; save(s); setTimeout(() => WALLET.add(DUTY_BONUS, '함선 일일 업무 전부 완료'), 700); }
+      return true;
+    },
+  };
+})();
+
+function blip(f, dur = .15, type = 'triangle', vol = .14){
+  const ac = SFX.ensure(); if (!ac) return;
+  const t0 = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t0);
+  g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(vol, t0 + .01); g.gain.exponentialRampToValueAtTime(.0008, t0 + dur);
+  o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + dur + .05);
+}
+
+function guideChip(name){
+  const op = DB.ops.find(o => o.name === name);
+  return `<div class="guide">${op ? `<span class="gd-face">${faceHTML(op, '', .5, .5, .5)}</span>` : `<span class="gd-face gd-none">${esc((name || '?').slice(0, 1))}</span>`}
+    <span><small>GUIDE</small><b>${esc(name || '안내 담당')}</b></span></div>`;
+}
+
 function renderMap(body){
   const rooms = DB.ship;
   body.innerHTML = `
   <div class="map-wrap">
-    <div class="map-stage">
-      <div class="map-legend"><span>LANDSHIP · SIDE SCHEMATIC</span><span>SCALE 1:400</span></div>
-      <svg viewBox="40 20 940 420" id="shipSvg">
-        <g fill="none" stroke="#3d6f86" stroke-width="2">
-          <path d="M100 90 L640 90 L660 40 L860 40 L880 120 L950 200 L910 320 L100 320 L70 210 Z" fill="rgba(35,180,230,.04)"/>
-          <path d="M100 140 H860 M100 222 H880 M100 304 H900" stroke-dasharray="4 6" opacity=".5"/>
-        </g>
-        <g fill="none" stroke="#3d6f86" stroke-width="2">
-          ${[90, 330, 570].map(x => `<rect x="${x}" y="330" width="${x === 570 ? 330 : 220}" height="70" rx="35"/>` + [0,1,2,3,4].filter(k => x === 570 ? true : k < 4).map(k => `<circle cx="${x + 35 + k * (x === 570 ? 65 : 50)}" cy="365" r="20"/>`).join('')).join('')}
-        </g>
-        <g fill="#3d6f86" font-family="Oswald" font-size="10" letter-spacing="2">
-          <text x="70" y="430">FORE ◀</text><text x="880" y="430">▶ AFT</text>
-        </g>
-        ${rooms.map(rm => `
-          <g class="room" data-id="${esc(rm.id)}">
-            <rect x="${rm.x}" y="${rm.y}" width="${rm.w}" height="${rm.h}"/>
-            <text x="${rm.x + 10}" y="${rm.y + (rm.h > 45 ? 26 : 24)}">${esc(rm.name)}</text>
-            ${rm.h > 45 ? `<text class="en" x="${rm.x + 10}" y="${rm.y + 42}">${esc(rm.en || '')}</text>` : ''}
-          </g>`).join('')}
-      </svg>
+    <div class="map-main">
+      <div class="map-stage">
+        <div class="map-legend"><span>LANDSHIP · SIDE SCHEMATIC</span><span>SCALE 1:400</span></div>
+        <svg viewBox="40 20 940 420" id="shipSvg">
+          <g fill="none" stroke="#3d6f86" stroke-width="2">
+            <path d="M100 90 L640 90 L660 40 L860 40 L880 120 L950 200 L910 320 L100 320 L70 210 Z" fill="rgba(35,180,230,.04)"/>
+            <path d="M100 140 H860 M100 222 H880 M100 304 H900" stroke-dasharray="4 6" opacity=".5"/>
+          </g>
+          <g fill="none" stroke="#3d6f86" stroke-width="2">
+            ${[90, 330, 570].map(x => `<rect x="${x}" y="330" width="${x === 570 ? 330 : 220}" height="70" rx="35"/>` + [0,1,2,3,4].filter(k => x === 570 ? true : k < 4).map(k => `<circle cx="${x + 35 + k * (x === 570 ? 65 : 50)}" cy="365" r="20"/>`).join('')).join('')}
+          </g>
+          <g fill="#3d6f86" font-family="Oswald" font-size="10" letter-spacing="2">
+            <text x="70" y="430">FORE ◀</text><text x="880" y="430">▶ AFT</text>
+          </g>
+          ${rooms.map(rm => `
+            <g class="room" data-id="${esc(rm.id)}">
+              <rect x="${rm.x}" y="${rm.y}" width="${rm.w}" height="${rm.h}"/>
+              <text x="${rm.x + 10}" y="${rm.y + (rm.h > 45 ? 26 : 24)}">${esc(rm.name)}</text>
+              ${rm.h > 45 ? `<text class="en" x="${rm.x + 10}" y="${rm.y + 42}">${esc(rm.en || '')}</text>` : ''}
+              ${gameOf(rm) ? `<g class="duty-dot" data-g="${gameOf(rm)}"><circle cx="${rm.x + rm.w - 14}" cy="${rm.y + 14}" r="6"/></g>` : ''}
+            </g>`).join('')}
+        </svg>
+      </div>
+      <div class="panel duty-panel" id="dutyPanel"></div>
     </div>
     <aside class="panel dark map-info" id="mapInfo"></aside>
   </div>`;
   const info = $('#mapInfo', body);
+  let cur = null;
+  const paintDuty = () => {
+    const s = DUTY.state(), list = shipDuties(), n = list.filter(d => s.done[d.g]).length;
+    body.querySelectorAll('.duty-dot').forEach(d => d.classList.toggle('done', !!s.done[d.dataset.g]));
+    $('#dutyPanel', body).innerHTML = `
+      <div class="panel-h"><b>함선 일일 업무</b><small>DAILY DUTIES · ${n}/${list.length}</small><span class="wallet-mini">${LMD} <b class="js-lmd">${WALLET.get().toLocaleString()}</b></span></div>
+      <div class="duty-list">${list.map(d => `
+        <button class="duty ${s.done[d.g] ? 'done' : ''}" data-id="${esc(d.rm.id)}">
+          <span class="dt-zone">${esc(d.rm.name)}</span>
+          <b>${esc(SHIP_GAMES[d.g].name)}</b>
+          <small>${esc(SHIP_GAMES[d.g].goal)}</small>
+          <em>${s.done[d.g] ? '완료' : `${LMD} ${SHIP_GAMES[d.g].reward}`}</em>
+        </button>`).join('')}</div>
+      <p class="duty-foot">${s.bonus ? '오늘의 업무를 모두 마쳤어요. 수고했어요, 박사님.' : `전부 완료하면 보너스 ${DUTY_BONUS} LMD · 업무는 매일 자정에 초기화되며 기록은 이 브라우저에만 남습니다.`}</p>`;
+    body.querySelectorAll('.duty').forEach(b => b.onclick = () => { select(b.dataset.id); const rm = rooms.find(r => r.id === b.dataset.id); if (rm) openShipGame(gameOf(rm), rm, () => { paintDuty(); select(cur); }); });
+  };
   const select = id => {
     const rm = rooms.find(r => r.id === id) || rooms[0];
-    if (!rm) return;
+    if (!rm) return; cur = rm.id;
     body.querySelectorAll('.room').forEach(g => g.classList.toggle('on', g.dataset.id === rm.id));
+    const g = gameOf(rm), done = g && DUTY.state().done[g];
+    const links = (rm.link || '').split(/[\s,]+/).filter(Boolean).map(l => {
+      const k = (l.match(/^#\/([a-z]+)/) || [])[1]; return `<a class="btn" href="${esc(l)}">${esc(PAGES[k] ? PAGES[k].ko : '이동하기')} ▶</a>`; }).join('');
     info.innerHTML = `
       <div class="tag">${esc(rm.en || '')}</div>
       <h3>${esc(rm.name)}</h3>
-      <p>${esc(rm.desc || '')}</p>
-      ${rm.link ? `<a class="btn" href="${esc(rm.link)}">이동하기 ▶</a>` : ''}
+      ${rm.guide ? guideChip(rm.guide) : ''}
+      <div class="map-desc">${(rm.desc || '').split(/\n+/).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')}</div>
+      ${g ? `<div class="zone-duty ${done ? 'done' : ''}"><small>구역 업무</small><b>${esc(SHIP_GAMES[g].name)}</b><span>${esc(SHIP_GAMES[g].goal)}</span>
+        <button class="btn" id="zoneGo">${done ? '다시 하기 (보상 받음)' : `업무 시작 · ${SHIP_GAMES[g].reward} LMD`}</button></div>` : ''}
+      ${links ? `<div class="map-links">${links}</div>` : ''}
       <div class="map-list">${rooms.map(r => `<button data-id="${esc(r.id)}" class="${r.id === rm.id ? 'on' : ''}">${esc(r.name)}</button>`).join('')}</div>`;
     info.querySelectorAll('.map-list button').forEach(b => b.onclick = () => select(b.dataset.id));
+    const go = $('#zoneGo', info); if (go) go.onclick = () => openShipGame(g, rm, () => { paintDuty(); select(rm.id); });
   };
-  body.querySelectorAll('.room').forEach(g => g.onclick = () => select(g.dataset.id));
-  select((rooms.find(r => r.id === 'control') || rooms[0] || {}).id);
+  body.querySelectorAll('.room').forEach(gr => gr.onclick = () => { select(gr.dataset.id); if (matchMedia('(max-width:980px)').matches) info.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  paintDuty();
+  select((rooms.find(r => r.id === 'command') || rooms.find(r => r.id === 'control') || rooms[0] || {}).id);
 }
+
+function openShipGame(g, rm, after){
+  const gm = SHIP_GAMES[g]; if (!gm) return;
+  SFX.ensure();
+  const ov = document.createElement('div'); ov.className = 'sg';
+  ov.innerHTML = `<div class="sg-box">
+    <div class="sg-h"><div><small>${esc(rm.name)} · ${esc(rm.en || '')}</small><b>${esc(gm.name)}</b><span>${esc(gm.goal)}</span></div><button class="sg-x" aria-label="닫기">✕</button></div>
+    <div class="sg-stage"></div></div>`;
+  document.body.appendChild(ov);
+  let stop = null;
+  const close = () => { if (stop) stop(); ov.remove(); after && after(); };
+  $('.sg-x', ov).onclick = close;
+  const stage = $('.sg-stage', ov);
+  const run = () => {
+    stage.innerHTML = ''; stage.className = 'sg-stage sg-' + g;
+    stop = SHIP_RUN[g](stage, (ok, msg) => {
+      stop = null;
+      const first = ok && DUTY.complete(g);
+      if (ok) blip(880, .2, 'sine'), setTimeout(() => blip(1320, .3, 'sine'), 120); else blip(180, .3, 'sawtooth', .08);
+      const r = document.createElement('div'); r.className = 'sg-res ' + (ok ? 'ok' : 'ng');
+      r.innerHTML = `<b>${ok ? '업무 완료' : '업무 실패'}</b><p>${esc(msg)}</p>
+        ${first ? `<p class="sg-pay">${LMD} ${gm.reward} LMD 지급</p>` : ok ? '<p class="sg-pay dim">오늘 보상은 이미 받았어요</p>' : ''}
+        <div class="sg-btns"><button class="btn" data-a="again">다시 하기</button><button class="btn dark" data-a="close">닫기</button></div>`;
+      stage.appendChild(r);
+      r.querySelector('[data-a=again]').onclick = run;
+      r.querySelector('[data-a=close]').onclick = close;
+    });
+  };
+  run();
+}
+
+const SHIP_RUN = {
+  /* 통제 시설: 신호 순서 기억 */
+  signal(el, end){
+    const PADS = [['동력', '#ffcf1f', 330], ['항법', '#23b4e6', 392], ['통신', '#7be08a', 494], ['방어', '#e0432c', 587]];
+    const GOAL = 6;
+    el.innerHTML = `<div class="sig-top"><span id="sgLv">단계 1 / ${GOAL}</span><span id="sgMsg">신호를 잘 보세요</span></div>
+      <div class="sig-pads">${PADS.map((p, i) => `<button class="sig-pad" data-i="${i}" style="--c:${p[1]}"><b>${p[0]}</b></button>`).join('')}</div>`;
+    const pads = [...el.querySelectorAll('.sig-pad')];
+    const seq = []; let pos = 0, lock = true, alive = true; const timers = [];
+    const flash = (i, ms = 380) => { pads[i].classList.add('lit'); blip(PADS[i][2], ms / 1000 + .05); timers.push(setTimeout(() => pads[i].classList.remove('lit'), ms)); };
+    const next = () => {
+      seq.push(Math.floor(Math.random() * 4)); pos = 0; lock = true;
+      $('#sgLv', el).textContent = `단계 ${seq.length} / ${GOAL}`; $('#sgMsg', el).textContent = '신호 수신 중…';
+      const gap = Math.max(330, 620 - seq.length * 45);
+      seq.forEach((v, k) => timers.push(setTimeout(() => alive && flash(v, gap * .65), 500 + k * gap)));
+      timers.push(setTimeout(() => { if (!alive) return; lock = false; $('#sgMsg', el).textContent = '같은 순서로 입력하세요'; }, 500 + seq.length * gap));
+    };
+    pads.forEach(p => p.onclick = () => {
+      if (lock || !alive) return;
+      const i = +p.dataset.i; flash(i, 200);
+      if (i !== seq[pos]){ alive = false; lock = true; p.classList.add('bad'); return setTimeout(() => end(false, `${seq.length - 1}단계까지 성공했어요. 목표는 ${GOAL}단계.`), 500); }
+      pos++;
+      if (pos === seq.length){
+        lock = true;
+        if (seq.length >= GOAL){ alive = false; return setTimeout(() => end(true, `${GOAL}단계 신호를 모두 동기화했어요.`), 400); }
+        $('#sgMsg', el).textContent = '정확해요!'; timers.push(setTimeout(next, 700));
+      }
+    });
+    next();
+    return () => { alive = false; timers.forEach(clearTimeout); };
+  },
+
+  /* 임상 구역: 약품 분류 */
+  pills(el, end){
+    const KINDS = [['억제제', '#23b4e6'], ['진통제', '#e0432c'], ['영양제', '#ffcf1f']];
+    const GOAL = 20, TIME = 30;
+    let order = [0, 1, 2], cur = 0, score = 0, miss = 0, t0 = performance.now(), alive = true, lockT = 0, raf;
+    el.innerHTML = `<div class="sg-hud"><span>분류 <b id="plS">0</b> / ${GOAL}</span><span class="sg-bar"><i id="plT"></i></span><span>실수 <b id="plM">0</b></span></div>
+      <div class="pill-wrap"><div class="pill" id="pill"><i></i><span></span></div></div>
+      <div class="pill-bins" id="bins"></div><p class="sg-tip">키보드 1 · 2 · 3 으로도 분류할 수 있어요. 보관함 순서는 가끔 바뀌어요.</p>`;
+    const bins = $('#bins', el);
+    const paintBins = () => { bins.innerHTML = order.map((k, i) => `<button class="bin" data-k="${k}" style="--c:${KINDS[k][1]}"><small>${i + 1}</small><b>${KINDS[k][0]}</b></button>`).join(''); bins.querySelectorAll('.bin').forEach(b => b.onclick = () => put(+b.dataset.k)); };
+    const newPill = () => { cur = Math.floor(Math.random() * 3); const p = $('#pill', el); p.style.setProperty('--c', KINDS[cur][1]); p.querySelector('span').textContent = KINDS[cur][0]; p.classList.remove('pop'); void p.offsetWidth; p.classList.add('pop'); };
+    const put = k => {
+      if (!alive || performance.now() < lockT) return;
+      if (k === cur){ score++; blip(520 + score * 12, .08); if (score % 6 === 0){ order.sort(() => Math.random() - .5); paintBins(); } newPill(); }
+      else { miss++; score = Math.max(0, score - 1); blip(160, .2, 'sawtooth', .08); lockT = performance.now() + 450; $('#pill', el).classList.add('shake'); setTimeout(() => $('#pill', el) && $('#pill', el).classList.remove('shake'), 400); }
+      $('#plS', el).textContent = score; $('#plM', el).textContent = miss;
+    };
+    const key = e => { const n = +e.key; if (n >= 1 && n <= 3) put(order[n - 1]); };
+    document.addEventListener('keydown', key);
+    const tick = () => {
+      if (!alive) return;
+      const left = TIME - (performance.now() - t0) / 1000;
+      $('#plT', el).style.width = Math.max(0, left / TIME * 100) + '%';
+      if (left <= 0){ alive = false; document.removeEventListener('keydown', key); return end(score >= GOAL, `${score}개 분류 · 실수 ${miss}회`); }
+      raf = requestAnimationFrame(tick);
+    };
+    paintBins(); newPill(); tick();
+    return () => { alive = false; cancelAnimationFrame(raf); document.removeEventListener('keydown', key); };
+  },
+
+  /* 훈련실: 사격 훈련 */
+  aim(el, end){
+    const GOAL = 25, TIME = 30;
+    el.innerHTML = `<div class="sg-hud"><span>명중 <b id="amS">0</b> / ${GOAL}</span><span class="sg-bar"><i id="amT"></i></span><span>빗나감 <b id="amM">0</b></span></div>
+      <div class="aim-field" id="field"></div><p class="sg-tip">표적이 사라지기 전에 누르세요. 시간이 지날수록 빨라져요.</p>`;
+    const field = $('#field', el);
+    let hit = 0, miss = 0, alive = true, t0 = performance.now(), last = 0, raf;
+    field.onpointerdown = e => { if (e.target === field && alive){ miss++; $('#amM', el).textContent = miss; blip(140, .08, 'square', .05); } };
+    const spawn = el2 => {
+      const t = document.createElement('button'); t.className = 'target';
+      const s = 54 - Math.min(18, hit * .6);
+      t.style.cssText = `width:${s}px;height:${s}px;left:${6 + Math.random() * 88}%;top:${8 + Math.random() * 84}%;--life:${Math.max(.75, 1.5 - hit * .03)}s`;
+      t.onpointerdown = e => { e.stopPropagation(); if (!alive) return; hit++; $('#amS', el).textContent = hit; blip(700 + hit * 10, .07, 'square', .06); t.classList.add('hit'); setTimeout(() => t.remove(), 180); };
+      t.addEventListener('animationend', () => t.remove());
+      field.appendChild(t);
+    };
+    const tick = now => {
+      if (!alive) return;
+      const el2 = (now - t0) / 1000, left = TIME - el2;
+      $('#amT', el).style.width = Math.max(0, left / TIME * 100) + '%';
+      if (left <= 0){ alive = false; field.innerHTML = ''; return end(hit >= GOAL, `명중 ${hit}발 · 빗나감 ${miss}발`); }
+      if (now - last > Math.max(360, 760 - el2 * 14) && field.querySelectorAll('.target:not(.hit)').length < 3){ last = now; spawn(); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { alive = false; cancelAnimationFrame(raf); };
+  },
+
+  /* 보급 무기: 영점 조정 (타이밍) */
+  calib(el, end){
+    const TRIES = 10, GOAL = 7;
+    el.innerHTML = `<div class="sg-hud"><span>성공 <b id="cbS">0</b> / ${GOAL}</span><span>남은 기회 <b id="cbL">${TRIES}</b></span></div>
+      <div class="calib"><div class="cb-zone" id="zone"></div><div class="cb-needle" id="needle"></div><div class="cb-ticks"></div></div>
+      <button class="btn cb-go" id="cbGo">조정 (Space)</button><p class="sg-tip">바늘이 노란 구간 안에 있을 때 멈추세요. 맞출수록 구간이 좁아지고 바늘이 빨라져요.</p>`;
+    let ok = 0, tries = 0, alive = true, x = 0, dir = 1, speed = 55, zs = 0, zw = 22, raf, prev = performance.now(), pause = 0;
+    const zone = $('#zone', el), needle = $('#needle', el);
+    const newZone = () => { zw = Math.max(8, 22 - ok * 2); zs = 5 + Math.random() * (90 - zw); zone.style.left = zs + '%'; zone.style.width = zw + '%'; };
+    const press = () => {
+      if (!alive || pause) return;
+      tries++; const good = x >= zs && x <= zs + zw;
+      if (good){ ok++; blip(660 + ok * 40, .12, 'sine'); zone.classList.add('good'); } else { blip(170, .18, 'sawtooth', .07); zone.classList.add('bad'); }
+      $('#cbS', el).textContent = ok; $('#cbL', el).textContent = TRIES - tries;
+      pause = 1; setTimeout(() => { if (!alive) return; zone.classList.remove('good', 'bad'); pause = 0;
+        if (ok >= GOAL || tries >= TRIES || TRIES - tries + ok < GOAL){ alive = false; return end(ok >= GOAL, `${tries}회 중 ${ok}회 성공`); }
+        speed = 55 + ok * 9; newZone(); }, 500);
+    };
+    $('#cbGo', el).onclick = press;
+    const key = e => { if (e.code === 'Space'){ e.preventDefault(); press(); } };
+    document.addEventListener('keydown', key);
+    const tick = now => {
+      if (!alive) return;
+      const dt = Math.min(.05, (now - prev) / 1000); prev = now;
+      if (!pause){ x += dir * speed * dt; if (x > 100){ x = 100; dir = -1; } if (x < 0){ x = 0; dir = 1; } needle.style.left = x + '%'; }
+      raf = requestAnimationFrame(tick);
+    };
+    newZone(); raf = requestAnimationFrame(tick);
+    return () => { alive = false; cancelAnimationFrame(raf); document.removeEventListener('keydown', key); };
+  },
+
+  /* 식당: 배식 (주문 기억) */
+  serve(el, end){
+    const GOAL = 6, TIME = 45;
+    const pick3 = (a, d) => { const s = [...new Set((a && a.length >= 3 ? a : d))].sort(() => Math.random() - .5).slice(0, 3); return s.length >= 3 ? s : d; };
+    const C = DB.cafe || {};
+    const CATS = [['MAIN', pick3(C.mains, ['카레', '볶음밥', '정식'])], ['SOUP', pick3(C.soups, ['미역국', '어묵탕', '된장국'])], ['SIDE', pick3(C.sides, ['계란말이', '샐러드', '김치'])]];
+    el.innerHTML = `<div class="sg-hud"><span>배식 <b id="svS">0</b> / ${GOAL}</span><span class="sg-bar"><i id="svT"></i></span><span>오배식 <b id="svM">0</b></span></div>
+      <div class="ticket" id="ticket"></div>
+      <div class="tray">${CATS.map(([k, opts], ci) => `<div class="tray-row"><small>${k}</small>${opts.map((o, oi) => `<button data-c="${ci}" data-o="${oi}">${esc(o)}</button>`).join('')}</div>`).join('')}</div>
+      <button class="btn sv-go" id="svGo">배식하기</button><p class="sg-tip">주문표는 잠깐만 보여요. 기억해서 식판을 채운 뒤 배식하세요.</p>`;
+    let want = [], sel = [-1, -1, -1], ok = 0, bad = 0, alive = true, t0 = performance.now(), raf, hideT;
+    const tk = $('#ticket', el);
+    const order = () => {
+      want = CATS.map(() => Math.floor(Math.random() * 3)); sel = [-1, -1, -1];
+      el.querySelectorAll('.tray button').forEach(b => b.classList.remove('on'));
+      tk.classList.remove('hide'); tk.innerHTML = `<small>ORDER #${String(ok + bad + 1).padStart(3, '0')}</small>${want.map((w, i) => `<b>${esc(CATS[i][1][w])}</b>`).join('')}`;
+      clearTimeout(hideT); hideT = setTimeout(() => { tk.classList.add('hide'); tk.innerHTML = '<small>주문표를 떠올려 보세요</small><b>？</b><b>？</b><b>？</b>'; }, Math.max(1100, 2000 - ok * 150));
+    };
+    el.querySelectorAll('.tray button').forEach(b => b.onclick = () => {
+      const c = +b.dataset.c; sel[c] = +b.dataset.o; blip(480 + c * 80, .06);
+      el.querySelectorAll(`.tray button[data-c="${c}"]`).forEach(x => x.classList.toggle('on', x === b));
+    });
+    $('#svGo', el).onclick = () => {
+      if (!alive || sel.includes(-1)) return;
+      if (sel.every((v, i) => v === want[i])){ ok++; blip(784, .12, 'sine'); setTimeout(() => blip(1046, .15, 'sine'), 90); }
+      else { bad++; blip(170, .25, 'sawtooth', .07); }
+      $('#svS', el).textContent = ok; $('#svM', el).textContent = bad;
+      if (ok >= GOAL){ alive = false; clearTimeout(hideT); return end(true, `주문 ${ok}건 배식 완료 · 오배식 ${bad}건`); }
+      order();
+    };
+    const tick = now => {
+      if (!alive) return;
+      const left = TIME - (now - t0) / 1000;
+      $('#svT', el).style.width = Math.max(0, left / TIME * 100) + '%';
+      if (left <= 0){ alive = false; clearTimeout(hideT); return end(false, `시간 종료 · 배식 ${ok}건 / 목표 ${GOAL}건`); }
+      raf = requestAnimationFrame(tick);
+    };
+    order(); raf = requestAnimationFrame(tick);
+    return () => { alive = false; cancelAnimationFrame(raf); clearTimeout(hideT); };
+  },
+
+  /* 엔지니어링 부서: 회로(파이프) 회전 퍼즐 */
+  pipes(el, end){
+    const N = 5, NN = 1, E = 2, S = 4, W = 8;
+    const D = [[0, -1, NN, S], [1, 0, E, W], [0, 1, S, NN], [-1, 0, W, E]];
+    const rot = m => ((m << 1) | (m >> 3)) & 15;
+    // 왼쪽 동력원에서 오른쪽 엔진까지 무작위 경로 만들기
+    const r0 = Math.floor(Math.random() * N), r1 = Math.floor(Math.random() * N);
+    let path = null;
+    const dfs = (x, y, seen, acc) => {
+      if (acc.length > 15) return false;
+      if (x === N - 1 && y === r1 && acc.length >= 7){ path = acc.slice(); return true; }
+      for (const [dx, dy] of [...D].sort(() => Math.random() - .5)){
+        const nx = x + dx, ny = y + dy, k = ny * N + nx;
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N || seen.has(k)) continue;
+        seen.add(k); acc.push([nx, ny]); if (dfs(nx, ny, seen, acc)) return true; acc.pop(); seen.delete(k);
+      }
+      return false;
+    };
+    for (let t = 0; t < 30 && !path; t++) dfs(0, r0, new Set([r0 * N]), [[0, r0]]);
+    if (!path){ path = [...Array(N).keys()].map(x => [x, r0]); }
+    const grid = Array(N * N).fill(0);
+    path.forEach(([x, y], i) => {
+      let m = 0;
+      const link = (p, q) => { if (!q) return 0; const d = D.find(([dx, dy]) => p[0] + dx === q[0] && p[1] + dy === q[1]); return d ? d[2] : 0; };
+      m |= i === 0 ? W : link(path[i], path[i - 1]);
+      m |= i === path.length - 1 ? E : link(path[i], path[i + 1]);
+      grid[y * N + x] = m;
+    });
+    for (let i = 0; i < N * N; i++) if (!grid[i]) grid[i] = [NN | S, E | W, NN | E, E | S, NN | E | S][Math.floor(Math.random() * 5)];
+    const sol = grid.slice();
+    for (let i = 0; i < N * N; i++){ let k = Math.floor(Math.random() * 4); if (i === path[0][1] * N + path[0][0] && k === 0) k = 1; for (let j = 0; j < k; j++) grid[i] = rot(grid[i]); }
+    let moves = 0, alive = true;
+    el.innerHTML = `<div class="sg-hud"><span>회전 <b id="ppM">0</b></span><span id="ppMsg">동력이 끊겼어요</span></div>
+      <div class="pipes-wrap"><span class="pp-src" style="top:${(r0 + .5) / N * 100}%">⚡</span>
+      <div class="pipes" id="pipes" style="--n:${N}">${grid.map((_, i) => `<button data-i="${i}"></button>`).join('')}</div>
+      <span class="pp-dst" style="top:${(r1 + .5) / N * 100}%">⚙</span></div>
+      <p class="sg-tip">칸을 누르면 시계 방향으로 90° 돌아가요. 왼쪽 동력원에서 오른쪽 엔진까지 이어 주세요.</p>`;
+    const cells = [...el.querySelectorAll('#pipes button')];
+    const svg = m => `<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="4.5"/>${D.map(([dx, dy, b]) => m & b ? `<line x1="20" y1="20" x2="${20 + dx * 20}" y2="${20 + dy * 20}"/>` : '').join('')}</svg>`;
+    const flow = () => {
+      const on = new Set(); const st = [];
+      const s0 = r0 * N; if (grid[s0] & W){ on.add(s0); st.push(s0); }
+      while (st.length){ const i = st.pop(), x = i % N, y = (i / N) | 0;
+        for (const [dx, dy, b, ob] of D){ if (!(grid[i] & b)) continue; const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue; const j = ny * N + nx; if (!on.has(j) && (grid[j] & ob)){ on.add(j); st.push(j); } } }
+      return on;
+    };
+    const paint = () => {
+      const on = flow(); cells.forEach((c, i) => { c.innerHTML = svg(grid[i]); c.classList.toggle('on', on.has(i)); });
+      const done = on.has(r1 * N + N - 1) && (grid[r1 * N + N - 1] & E);
+      $('#ppMsg', el).textContent = done ? '동력 연결 완료!' : `동력 흐름 ${on.size}칸`;
+      return done;
+    };
+    cells.forEach(c => c.onclick = () => {
+      if (!alive) return; const i = +c.dataset.i; grid[i] = rot(grid[i]); moves++; $('#ppM', el).textContent = moves; blip(300 + Math.random() * 60, .05, 'square', .04);
+      if (paint()){ alive = false; el.querySelector('.pipes-wrap').classList.add('solved'); setTimeout(() => end(true, `${moves}번 회전해서 회로를 복구했어요.`), 700); }
+    });
+    if (paint()){ grid[r0 * N] = rot(grid[r0 * N]); paint(); }
+    el._dbg = { grid, sol };
+    return () => { alive = false; };
+  },
+};
 
 /* ======================= CAFETERIA ======================= */
 function mealFor(key){
@@ -1303,7 +1634,7 @@ function renderShop(body){
   <div class="shop">
     <div class="shop-head">
       <div class="shop-title"><span class="seal">상시<br>영업</span><div><b>${esc(CFG.SHOP_NAME || '클로저의 상시 편의점')}</b><small>CLOSURE'S 24H STORE</small></div></div>
-      <p class="shop-note">${esc(CFG.SHOP_NOTE || '1 LMD = 700원을 상정했으며, 지역 및 운송 과정의 차이 때문에 지구의 물가와는 약간의 차이가 있음을 고지드립니다.')}<br>${esc(CFG.SHOP_IMAGE_NOTE || '모든 이미지는 무료/유료 배포되는 이미지를 사용했습니다.')}</p>
+      <p class="shop-note">${esc(CFG.SHOP_NOTE || '1 LMD = 700원을 상정했으며, 지역 및 운송 과정의 차이 때문에 지구의 물가와는 약간의 차이가 있음을 고지드립니다.')}<br class="sn-br">${esc(CFG.SHOP_IMAGE_NOTE || '모든 이미지는 무료/유료 배포되는 이미지를 사용했습니다.')}</p>
       <button class="cart-btn" id="cartOpen"><span class="ci">🛒</span>장바구니<b class="js-cart-n"></b></button>
       <div class="shop-wallet">${LMD}<div><small>보유 LMD</small><b class="js-lmd">${WALLET.get().toLocaleString()}</b></div></div>
     </div>
