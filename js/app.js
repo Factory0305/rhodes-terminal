@@ -13,7 +13,7 @@ const CFG = Object.assign({
   SHEET_TABS: {}, WB_FORM_ACTION: '', WB_FORM_ENTRIES: {}, WB_MAX_LENGTH: 60, WB_DAILY_LIMIT: 10, WB_BOARD_MAX: 40, SHEET_TIMEZONE: '',
 }, window.RI_CONFIG || {});
 const TABS = Object.assign({ operators: '오퍼레이터', whiteboard: '화이트보드', whiteboardResponses: '설문지 응답 시트1',
-  cafeteria: '식당', events: '사건조우', ship: '함선지도', bgm: 'BGM' }, CFG.SHEET_TABS || {});
+  cafeteria: '식당', events: '사건조우', ship: '함선지도', bgm: 'BGM', weather: '날씨', news: '뉴스', shop: '상점' }, CFG.SHEET_TABS || {});
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -201,7 +201,13 @@ function parseStamp(s){
   const q = tzParts(real, CFG.TIMEZONE);
   return `${q.year}-${q.month}-${q.day}`;
 }
-const DB = { ops: [], wb: [], events: [], cafe: {}, ship: [] };
+const DB = { ops: [], wb: [], events: [], cafe: {}, ship: [], weather: [], news: [], shop: [] };
+/* 시트에 탭이 없으면 구글이 첫 번째 탭을 대신 돌려주므로, 필요한 열이 있는지 확인하고 없으면 data/ 파일 사용 */
+async function getTab(tab, mustHave, local){
+  const rows = await getSheet(tab);
+  if (rows.length && mustHave in rows[0]) return rows;
+  try { return parseCSV(await getText(local)); } catch (e){ return []; }
+}
 let ASSIST = null;
 
 /* ---------------- daily picks ---------------- */
@@ -365,6 +371,7 @@ const PAGES = {
   map:        { ko: '함선 지도',  en: 'SHIP MAP',   render: renderMap },
   cafeteria:  { ko: '구내 식당',  en: 'CAFETERIA',  render: renderCafe },
   room:       { ko: '개인실',     en: 'QUARTERS',   render: renderRooms },
+  shop:       { ko: '상점',       en: 'STORE',      render: renderShop },
 };
 function route(){
   const id = location.hash.replace(/^#\/?/, '').split('/')[0];
@@ -1038,6 +1045,155 @@ const BGM = (() => {
   };
 })();
 
+/* ======================= WEATHER ======================= */
+const W_ICONS = {
+  sun: '<circle cx="24" cy="24" r="8" fill="currentColor"/><g stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M24 4v6M24 38v6M4 24h6M38 24h6M10 10l4 4M34 34l4 4M10 38l4-4M34 14l4-4"/></g>',
+  cloudsun: '<circle cx="17" cy="17" r="7" fill="currentColor"/><g stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M17 3v4M3 17h4M7 7l3 3M27 7l-3 3"/></g><path d="M15 38h22a8 8 0 0 0 0-16 11 11 0 0 0-21 4 6 6 0 0 0-1 12Z" fill="#cfd3d9"/>',
+  cloud: '<path d="M12 36h26a9 9 0 0 0 0-18 12 12 0 0 0-23 4 7 7 0 0 0-3 14Z" fill="#cfd3d9"/>',
+  rain: '<path d="M12 28h26a9 9 0 0 0 0-18 12 12 0 0 0-23 4 7 7 0 0 0-3 14Z" fill="#cfd3d9"/><g stroke="#23b4e6" stroke-width="3" stroke-linecap="round"><path d="M16 34l-3 7M26 34l-3 7M36 34l-3 7"/></g>',
+  storm: '<path d="M12 26h26a9 9 0 0 0 0-18 12 12 0 0 0-23 4 7 7 0 0 0-3 14Z" fill="#9aa0a8"/><path d="M25 26l-6 10h6l-4 10 11-14h-6l4-6Z" fill="currentColor"/>',
+  snow: '<g stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M24 6v36M8.4 15l31.2 18M8.4 33l31.2-18M20 9l4 4 4-4M20 39l4-4 4 4"/></g>',
+  fog: '<g stroke="#cfd3d9" stroke-width="3.4" stroke-linecap="round"><path d="M8 16h32M4 24h36M10 32h30M14 40h22"/></g>',
+  sand: '<g stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"><path d="M4 16h26a5 5 0 1 0-5-5M4 26h34a5 5 0 1 1-5 5M8 36h16"/></g><g fill="#d79b12"><circle cx="40" cy="14" r="1.6"/><circle cx="12" cy="42" r="1.6"/><circle cx="34" cy="40" r="1.6"/></g>',
+  wind: '<g stroke="#cfd3d9" stroke-width="3" stroke-linecap="round" fill="none"><path d="M4 18h28a6 6 0 1 0-6-6M4 26h36a6 6 0 1 1-6 6M4 34h16"/></g>',
+  warning: '<path d="M24 4 45 42H3Z" fill="#e0432c"/><path d="M24 17v12" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="35" r="2.4" fill="#fff"/>',
+  aurora: '<path d="M4 30c8-14 14 6 20-8s14 2 20-10" fill="none" stroke="#3fd0c0" stroke-width="4" stroke-linecap="round"/><path d="M4 38c8-10 14 4 20-6s14 2 20-8" fill="none" stroke="#b07cff" stroke-width="3" stroke-linecap="round" opacity=".8"/><circle cx="38" cy="8" r="2" fill="#fff"/><circle cx="12" cy="10" r="1.5" fill="#fff"/>',
+};
+function todayWeather(){
+  if (!DB.weather.length) return null;
+  const r = rng('weather|' + TODAY.key);
+  const w = pick(DB.weather, r);
+  let temp = null;
+  if (Number.isFinite(w.lo) && Number.isFinite(w.hi)) temp = Math.round(w.lo + r() * (w.hi - w.lo));
+  return Object.assign({}, w, { temp });
+}
+function renderWeather(){
+  const el = $('#weather'), w = todayWeather();
+  if (!el) return;
+  if (!w){ el.hidden = true; return; }
+  const svg = W_ICONS[w.icon];
+  $('#wIco').innerHTML = svg ? `<svg viewBox="0 0 48 48">${svg}</svg>` : `<span style="font-size:24px;line-height:30px">${esc(w.icon || '')}</span>`;
+  $('#wName').textContent = w.name;
+  $('#wTemp').textContent = w.temp == null ? '' : `${w.temp}°`;
+  $('#wPop').innerHTML = `<b style="color:#fff">${esc(w.name)}${w.temp == null ? '' : ` · ${w.temp}°C`}</b><br>${esc(w.desc || '')}`;
+  el.onclick = () => el.classList.toggle('open');
+}
+
+/* ======================= NEWS TICKER ======================= */
+function renderTicker(){
+  const track = $('#tickerTrack'), bar = $('#ticker');
+  if (!track) return;
+  if (!DB.news.length){ bar.hidden = true; return; }
+  const items = shuffle(DB.news, rng('news|' + TODAY.key)).slice(0, CFG.NEWS_COUNT || 6);
+  const html = items.map(n => `<span>${n.cat ? `<b>${esc(n.cat)}</b>` : '<b></b>'}${esc(n.text)}</span>`).join('');
+  track.innerHTML = html + html;   // 끊김 없이 이어지도록 두 번
+  requestAnimationFrame(() => { track.style.setProperty('--dur', Math.max(20, track.scrollWidth / 2 / 60) + 's'); });
+}
+
+/* ======================= SHOP ======================= */
+function parsePrice(t){
+  const m = String(t || '').replace(/,/g, '').match(/^\s*(\d+(?:\.\d+)?)\s*(LMD)?\s*$/i);
+  return m ? +m[1] : null;
+}
+const SHOP_KEY = 'ri_shop_v1';
+const SHOP_CATS = [
+  { k: '추천', en: 'TODAY' }, { k: '식사', en: 'MEAL' }, { k: '간식', en: 'SNACK' }, { k: '음료', en: 'DRINK' },
+  { k: '식재료', en: 'GROCERY' }, { k: '생활용품', en: 'DAILY' }, { k: '기타', en: 'ETC' },
+];
+function shopState(){
+  const allowance = CFG.SHOP_DAILY_LMD ?? 100;
+  try { const s = JSON.parse(localStorage.getItem(SHOP_KEY)); if (s && s.date === TODAY.key) return s; } catch (e){}
+  return { date: TODAY.key, lmd: allowance, bag: [] };
+}
+function saveShop(s){ try { localStorage.setItem(SHOP_KEY, JSON.stringify(s)); } catch (e){} }
+function shopDaily(){
+  const r = rng('shop|' + TODAY.key);
+  const buyable = DB.shop.filter(x => x.price != null && x.price >= 3 && x.price <= 500);
+  const picks = shuffle(buyable, r).slice(0, 3);
+  const sale = {};
+  picks.forEach(x => { sale[x.id] = Math.min(x.price - 1, Math.max(1, Math.round(x.price * (0.5 + Math.floor(r() * 4) * 0.1)))); });
+  const stock = {};
+  DB.shop.forEach(x => { const v = r(); stock[x.id] = v < 0.06 ? 0 : 1 + Math.floor(v * 30); });
+  return { picks, sale, stock };
+}
+let shopCat = '추천';
+function renderShop(body){
+  const S = shopState(), D = shopDaily();
+  const priceOf = x => D.sale[x.id] ?? x.price;
+  const left = x => Math.max(0, D.stock[x.id] - S.bag.filter(b => b.id === x.id).length);
+  const card = x => {
+    const sold = x.price != null && left(x) === 0;
+    const isSale = D.sale[x.id] != null;
+    const priceHTML = x.price == null
+      ? `<span class="txt">${esc(x.priceText || '문의')}</span>`
+      : `<span class="lmd">LMD</span>${isSale ? `<span class="old">${x.price}</span>` : ''}${priceOf(x).toLocaleString()}`;
+    return `<button class="card ${isSale ? 'is-sale' : ''} ${sold ? 'soldout' : ''}" data-id="${x.id}">
+      <span class="sale">-${Math.round((1 - priceOf(x) / x.price) * 100)}%</span>
+      <span class="nm">${esc(x.name)}</span>
+      <span class="stock">${x.price == null ? '상담 필요' : `재고 ${left(x)}`}</span>
+      <span class="pic"><img src="${esc(x.img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'"></span>
+      <span class="price">${priceHTML}</span>
+    </button>`;
+  };
+  const list = shopCat === '추천' ? DB.shop : DB.shop.filter(x => x.cat === shopCat);
+  body.innerHTML = `
+  <div class="shop">
+    <div class="shop-head">
+      <div class="shop-title"><span class="seal">상시<br>영업</span><div><b>${esc(CFG.SHOP_NAME || '클로저의 상시 편의점')}</b><small>CLOSURE'S 24H STORE</small></div></div>
+      <p class="shop-note">${esc(CFG.SHOP_NOTE || '1 LMD = 700원을 상정했으며, 지역 및 운송 과정의 차이 때문에 지구의 물가와는 약간의 차이가 있음을 고지드립니다.')}</p>
+      <div class="shop-wallet"><span class="lmd">LMD</span><div><small>오늘의 용돈</small><b id="shopLmd">${S.lmd.toLocaleString()}</b></div></div>
+    </div>
+    <nav class="shop-tabs">${SHOP_CATS.map(c => `<button data-c="${c.k}" class="${c.k === shopCat ? 'on' : ''}">${c.k === '추천' ? '전체' : c.k}<small>${c.k === '추천' ? 'ALL' : c.en}</small></button>`).join('')}</nav>
+    <div class="shop-body">
+      <aside class="shop-feature">
+        <h3>오늘의 특가</h3><p>매일 바뀌는 할인 상품 · ${TODAY.m}/${TODAY.d}</p>
+        <div class="list">${D.picks.map(card).join('')}</div>
+      </aside>
+      <div>
+        <div class="shop-grid">${list.map(card).join('') || '<p class="empty">상품이 없습니다.</p>'}</div>
+        ${S.bag.length ? `<div class="shop-bag panel"><div class="panel-h"><b>오늘 산 물건</b><small>MY BAG</small></div><div class="shop-bag-list">${S.bag.map(b => { const x = DB.shop.find(i => i.id === b.id); return x ? `<span><img src="${esc(x.img)}" alt="">${esc(x.name)}</span>` : ''; }).join('')}</div></div>` : ''}
+      </div>
+    </div>
+  </div>`;
+  body.querySelectorAll('.shop-tabs button').forEach(b => b.onclick = () => { shopCat = b.dataset.c; renderShop(body); });
+  body.querySelectorAll('.card').forEach(c => c.onclick = () => openItem(+c.dataset.id, body));
+}
+function openItem(id, body){
+  const x = DB.shop.find(i => i.id === id); if (!x) return;
+  const S = shopState(), D = shopDaily();
+  const price = D.sale[x.id] ?? x.price;
+  const left = Math.max(0, D.stock[x.id] - S.bag.filter(b => b.id === x.id).length);
+  const can = price != null && left > 0 && S.lmd >= price;
+  const why = price == null ? (x.priceText || '판매 문의') : left === 0 ? '품절' : S.lmd < price ? '용돈 부족' : '';
+  const m = document.createElement('div');
+  m.className = 'room-modal shop-modal';
+  m.innerHTML = `<div class="room-card">
+    <div class="pic"><img src="${esc(x.img)}" alt=""></div>
+    <div class="info">
+      <small>${esc(x.cat)}</small>
+      <h3>${esc(x.name)}</h3>
+      <div class="cls">${price == null ? '' : `재고 ${left}`}</div>
+      ${x.desc ? `<blockquote style="margin-top:12px">${esc(x.desc)}</blockquote>` : ''}
+      <div class="bigprice">${price == null ? `<span style="font-family:var(--f-ko);font-size:18px;font-weight:700">${esc(x.priceText || '문의')}</span>` : `<span class="lmd">LMD</span>${price.toLocaleString()}${D.sale[x.id] != null ? ` <small style="font-size:14px;color:#999;text-decoration:line-through">${x.price}</small>` : ''}`}</div>
+      <div class="buy"><button class="btn" ${can ? '' : 'disabled'}>${can ? '구매하기' : esc(why)}</button><span style="font-size:12px;color:#888">보유 ${S.lmd.toLocaleString()} LMD</span></div>
+    </div>
+    <button class="x" aria-label="닫기">✕</button>
+  </div>`;
+  const close = () => { m.remove(); removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  m.onclick = e => { if (e.target === m || e.target.closest('.x')) close(); };
+  addEventListener('keydown', onKey);
+  $('.buy .btn', m).onclick = () => {
+    if (!can) return;
+    S.lmd -= price; S.bag.push({ id: x.id }); saveShop(S);
+    close(); renderShop(body);
+    const t = document.createElement('div'); t.className = 'shop-toast';
+    t.textContent = `${x.name} 구매 완료! 남은 용돈 ${S.lmd.toLocaleString()} LMD`;
+    document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
+  };
+  document.body.appendChild(m);
+}
+
 /* ======================= BOOT ======================= */
 async function boot(){
   document.title = `${CFG.SITE_TITLE} · TERMINAL`;
@@ -1048,17 +1204,26 @@ async function boot(){
   const startBtn = $('#startBtn');
   startBtn.disabled = true;
 
-  const [ops, wb, wbRes, evRows, cafeRows, shipRows, bgmRows] = await Promise.all([
+  const [ops, wb, wbRes, evRows, cafeRows, shipRows, bgmRows, wRows, nRows, sRows] = await Promise.all([
     getCSV(sheetURL(TABS.operators) || CFG.OPERATOR_SHEET_URL, 'data/operators.csv'),
     getCSV(sheetURL(TABS.whiteboard) || CFG.WHITEBOARD_SHEET_URL, 'data/whiteboard.csv'),
     getSheet(TABS.whiteboardResponses, true),
     getSheet(TABS.events), getSheet(TABS.cafeteria), getSheet(TABS.ship),
     getSheet(TABS.bgm, false, CFG.BGM_SHEET_ID || CFG.DATA_SHEET_ID),
+    getTab(TABS.weather, '날씨', 'data/weather.csv'),
+    getTab(TABS.news, '내용', 'data/news.csv'),
+    getTab(TABS.shop, '가격', 'data/shop.csv'),
   ]);
   const toTracks = rows => rows.map(r => ({ title: col(r, '제목', 'title', '곡명'), url: col(r, '주소', 'url', '링크', 'link') })).filter(t => t.url);
   let tracks = toTracks(bgmRows);
   if (!tracks.length){ try { tracks = toTracks(parseCSV(await getText('data/bgm.csv'))); } catch (e){} }
   BGM.init(tracks);
+  DB.weather = wRows.map(r => ({ name: col(r, '날씨'), icon: col(r, '아이콘', 'icon'), desc: col(r, '설명'),
+    lo: parseFloat(col(r, '최저')), hi: parseFloat(col(r, '최고')) })).filter(w => w.name);
+  DB.news = nRows.map(r => ({ cat: col(r, '분류'), text: col(r, '내용') })).filter(n => n.text);
+  DB.shop = sRows.map((r, i) => ({ id: i, name: col(r, '이름', 'name'), priceText: col(r, '가격', 'price'), img: col(r, '이미지', 'image'),
+    cat: col(r, '분류', 'category') || '기타', desc: col(r, '설명') })).filter(x => x.name)
+    .map(x => Object.assign(x, { price: parsePrice(x.priceText) }));
   DB.ops = normalizeOperators(ops);
   DB.wb = normalizeNotes(wb, false).concat(normalizeNotes(wbRes, true));
   const ev = rowsToEvents(evRows), sh = rowsToShip(shipRows), cf = rowsToCafe(cafeRows);
@@ -1076,6 +1241,7 @@ async function boot(){
     $('#app').hidden = false;
     tickClock(); setInterval(tickClock, 1000);
     renderHome();
+    renderWeather(); renderTicker();
     route();
     if (withVoice && CFG.BGM_AUTOPLAY) BGM.play();
     if (withVoice && ASSIST) playVoice(0);

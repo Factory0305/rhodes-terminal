@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Oswald:wght@300;400;500;600&family=Nanum+Pen+Script&family=Gaegu:wght@400;700&family=Hi+Melody&family=Gamja+Flower&family=Poor+Story&family=East+Sea+Dokdo&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261209g">
+<link rel="stylesheet" href="css/style.css?v=20261209h">
 </head>
 <body>
 
@@ -42,6 +42,12 @@
       <div class="d-main" id="dateMain">1102.01.01</div>
       <div class="d-sub"><span id="dateWeek">MON</span><span id="clock">00:00:00</span></div>
     </div>
+    <button class="tb-weather" id="weather" type="button" aria-label="오늘의 날씨">
+      <span class="w-ico" id="wIco"></span>
+      <span class="w-txt"><small>WEATHER</small><b id="wName">—</b></span>
+      <span class="w-temp" id="wTemp"></span>
+      <span class="w-pop" id="wPop"></span>
+    </button>
     <div class="bgm" id="bgm">
       <button class="bgm-btn bgm-prev" id="bgmPrev" aria-label="이전 곡"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5 9 12l10 7Z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/></svg></button>
       <button class="bgm-btn bgm-play" id="bgmPlay" aria-label="BGM 재생"><svg class="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8Z" fill="currentColor"/></svg><svg class="i-pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg></button>
@@ -54,6 +60,10 @@
       <div id="bgmYT" class="bgm-yt" aria-hidden="true"></div>
     </div>
   </header>
+  <div class="ticker" id="ticker" aria-label="뉴스">
+    <span class="ticker-tag">NEWS</span>
+    <div class="ticker-view"><div class="ticker-track" id="tickerTrack"></div></div>
+  </div>
 
   <main class="home" id="home">
     <section class="assist" id="assist">
@@ -101,6 +111,13 @@
         <span class="t-ko">구내 식당</span>
         <span class="t-en">CAFETERIA</span>
       </a>
+      <a class="tile tile-shop" href="#/shop">
+        <span class="t-ico">
+          <svg viewBox="0 0 48 48"><path d="M6 16h36l-3 26H9Z M16 16v-4a8 8 0 0 1 16 0v4" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M18 26h12" stroke="currentColor" stroke-width="2.4"/></svg>
+        </span>
+        <span class="t-ko">상점</span>
+        <span class="t-en">STORE</span>
+      </a>
       <a class="tile tile-room" href="#/room">
         <span class="t-ico">
           <svg viewBox="0 0 48 48"><rect x="12" y="4" width="24" height="40" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="30" cy="25" r="2" fill="currentColor"/><path d="M4 44 h40" stroke="currentColor" stroke-width="2.2"/></svg>
@@ -140,7 +157,7 @@
 </div>
 
 <audio id="voice" preload="none"></audio>
-<script src="js/config.js?v=20261209g"></script>
-<script src="js/app.js?v=20261209g"></script>
+<script src="js/config.js?v=20261209h"></script>
+<script src="js/app.js?v=20261209h"></script>
 </body>
 </html>
