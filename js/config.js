@@ -4,6 +4,8 @@
 window.RI_CONFIG = {
   // 스플래시/상단바에 표시되는 이름
   SITE_TITLE: '로도스 아일랜드',
+  // 처음 START 화면(대문)에 크게 나오는 이름
+  SPLASH_TITLE: '무지성 진은참 PRTS',
   SITE_SUB: 'RHODES ISLAND',
 
   // 표시 연도 (고정)
@@ -70,6 +72,9 @@ window.RI_CONFIG = {
   // 상점: 방문자에게 매일 주는 용돈(LMD). 구매 기록은 그 브라우저에만 남고 다음 날 초기화됩니다.
   SHOP_NAME: '클로저의 상시 편의점',
   SHOP_DAILY_LMD: 100,
+
+  // 시트 '얼굴' 칸이 비어 있을 때 쓰는 얼굴 위치 [x%, y%, 얼굴 폭%] (PRTS 2048px 정사각 일러스트 기준)
+  FACE_DEFAULT: [55, 20, 6],
 
   // 헤드헌팅 확률(%) — 성급별
   GACHA_RATES: { 6: 2, 5: 8, 4: 50, 3: 40 },

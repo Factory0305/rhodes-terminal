@@ -698,7 +698,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .card .price{font-size:15px;padding:5px 10px}
   .ticker{height:26px}
   .ticker-track{font-size:12px}
-  .tile-shop{grid-column:1/3}
+  .tile-lounge{grid-column:1/3}
 }
 
 /* ======================= CALENDAR TILE ======================= */
@@ -923,7 +923,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .banner{position:relative;min-height:420px;overflow:hidden;background:linear-gradient(120deg,#1b1640,#3a2f8c 60%,#e9e6ff);color:#fff;
   clip-path:polygon(0 0,calc(100% - 24px) 0,100% 24px,100% 100%,24px 100%,0 calc(100% - 24px))}
 .banner::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(-60deg,rgba(255,255,255,.05) 0 2px,transparent 2px 18px)}
-.bn-art{position:absolute;right:-4%;top:-6%;height:118%;width:62%;object-fit:cover;object-position:55% 30%;filter:drop-shadow(0 10px 30px rgba(0,0,0,.4))}
+.bn-art{position:absolute;right:0;top:0;height:100%;width:52%;overflow:hidden;filter:drop-shadow(0 10px 30px rgba(0,0,0,.4))}
 .bn-shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(20,16,50,.95) 0%,rgba(20,16,50,.75) 38%,rgba(20,16,50,0) 65%)}
 .bn-text{position:relative;padding:34px 40px;max-width:560px;display:flex;flex-direction:column;gap:10px}
 .bn-text small{font:12px var(--f-en);letter-spacing:.35em;color:#b9b3ff}
@@ -947,13 +947,11 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .rc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}
 .rc-item{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px;background:#fff;opacity:.45;filter:grayscale(1);text-align:center}
 .rc-item.have{opacity:1;filter:none}
-.ri-img{width:78px;height:78px;overflow:hidden;border-radius:50%;background:radial-gradient(circle,#f4f4f4,#cfd3d9)}
-.ri-img img{width:100%;height:100%;object-fit:cover;object-position:55% 25%}
+.ri-img{position:relative;width:78px;height:78px;overflow:hidden;border-radius:50%;background:radial-gradient(circle,#f4f4f4,#cfd3d9)}
 .ri-st{font-size:11px;letter-spacing:-1px;color:#c08a00}
 .rc-item.r6 .ri-st{color:#e0432c}
 .rc-item b{font-size:13px}
 .rc-item small{font-size:10px;color:var(--mute)}
-@media (max-width:760px){ .banner{min-height:520px} .bn-art{width:100%;right:-20%;opacity:.55} .bn-act{left:20px;right:20px;align-items:stretch} .bn-text{padding:24px} }
 
 /* ======================= GACHA OVERLAY ======================= */
 .gacha{position:fixed;inset:0;z-index:90;background:radial-gradient(80% 80% at 50% 40%,#3a3c42,#141518 70%);color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;animation:fade .3s ease both}
@@ -993,7 +991,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .g-card{position:relative;flex:1;max-width:120px;aspect-ratio:1/3.1;overflow:hidden;background:#222;clip-path:polygon(0 0,100% 0,100% 100%,0 100%);
   animation:cardIn .5s var(--d) cubic-bezier(.2,.9,.3,1.2) both}
 @keyframes cardIn{from{transform:translateY(40px) scaleY(.2);opacity:0}}
-.g-card img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:55% 30%}
+.gc-art{position:absolute;inset:0;overflow:hidden;z-index:1}
 .gc-glow{position:absolute;inset:0;z-index:0}
 .g-card.r3 .gc-glow{background:linear-gradient(180deg,#5c6470,#2a2d33)}
 .g-card.r4 .gc-glow{background:linear-gradient(180deg,#8f7dff,#2b2370)}
@@ -1001,7 +999,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .g-card.r6 .gc-glow{background:linear-gradient(180deg,#ff9a3c,#c2410c)}
 .g-card.r6::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.55) 50%,transparent 70%);animation:shine 2.2s infinite;mix-blend-mode:overlay}
 @keyframes shine{from{transform:translateX(-120%)}to{transform:translateX(120%)}}
-.g-card img{z-index:1}
+
 .gc-st{position:absolute;top:6px;left:0;right:0;z-index:2;text-align:center;font-size:11px;letter-spacing:-1px;color:#fff;text-shadow:0 0 6px rgba(0,0,0,.8)}
 .g-card.r5 .gc-st{color:#ffe066}
 .g-card.r6 .gc-st{color:#ffb35c}
@@ -1015,4 +1013,53 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .g-sum span{font-size:13px;padding:4px 12px;background:rgba(255,255,255,.08)}
 .g-sum .r6{color:#ffb35c}.g-sum .r5{color:#ffe066}.g-sum .r4{color:#b9b3ff}
 .g-ok{background:var(--accent);color:var(--ink);padding:12px 60px;font-size:16px}
-@media (max-width:760px){ .g-cards{flex-wrap:wrap} .g-card{flex:0 0 calc(20% - 8px);aspect-ratio:1/2.2} }
+
+img.ff{position:absolute;max-width:none}
+
+/* ======================= MOBILE (헤드헌팅 · 상점 · 공통) ======================= */
+@media (max-width:760px){
+  .banner{min-height:0;display:flex;flex-direction:column}
+  .bn-art{position:relative;width:100%;height:300px;order:-1}
+  .bn-shade{background:linear-gradient(0deg,rgba(20,16,50,.98) 0%,rgba(20,16,50,.6) 45%,rgba(20,16,50,0) 70%)}
+  .bn-text{padding:0 20px 8px;margin-top:-70px;max-width:none}
+  .bn-text h2{font-size:34px}
+  .bn-up b{font-size:18px}
+  .bn-act{position:relative;left:auto;right:auto;bottom:auto;padding:12px 20px 22px;align-items:stretch}
+  .bn-rate{justify-content:flex-start;flex-wrap:wrap}
+  .bn-go{padding:12px}
+  .rc-grid{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px}
+  .ri-img{width:62px;height:62px}
+  .gacha{align-items:flex-start;overflow-y:auto}
+  .g-stage{margin-top:22vh}
+  .g-result{height:auto;min-height:100%;justify-content:flex-start;padding:60px 12px 30px}
+  .g-cards{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  .g-card{max-width:none;aspect-ratio:1/2.3}
+  .gc-bot{padding:14px 2px 5px}
+  .gc-bot b{font-size:11px}
+  .gc-bot small{font-size:9px}
+  .gc-st{font-size:8px;top:4px}
+  .gc-new{top:14px;font-size:8px;padding:0 4px}
+  .g-sum span{font-size:12px}
+  .g-ok{width:100%}
+  .cart{width:100%!important}
+}
+@media (max-width:420px){
+  .g-cards{grid-template-columns:repeat(5,1fr)}
+  .gc-bot small{display:none}
+}
+@media (max-width:520px){
+  .tile-recruit{grid-column:1/3;grid-row:auto}
+  .tile-main .t-status,.tile-recruit .t-status{top:auto;bottom:12px;right:14px}
+  .tile-main .t-ko,.tile-recruit .t-ko{font-size:30px;bottom:14px;left:20px}
+  .tile-main .t-en,.tile-recruit .t-en{left:22px;top:14px}
+  .t-pick{top:12px;right:14px;font-size:12px;gap:6px}
+  .t-pick i{display:none}
+  .tile-shop{grid-column:auto}
+  .tile-lounge{grid-column:1/3}
+  .tile-wb .t-sub{display:none}
+}
+@media (max-width:520px){
+  .rooms{grid-template-columns:repeat(2,1fr);gap:10px}
+  .menu-board h2{font-size:32px;white-space:nowrap}
+  .menu-board h2 small{font-size:16px}
+}

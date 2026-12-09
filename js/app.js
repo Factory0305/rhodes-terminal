@@ -149,6 +149,7 @@ function normalizeOperators(rows){
       voices: splitBar(col(r, '보이스', 'voice', 'voices')),
       lines: splitBar(col(r, '대사', 'lines', 'line')),
       color: col(r, '색상', 'color') || PALETTE[i % PALETTE.length],
+      face: (() => { const v = col(r, '얼굴', '얼굴위치', 'face').match(/[\d.]+/g); return v && v.length >= 2 ? v.map(Number) : null; })(),
       rarity: (() => { const v = col(r, '성급', '레어도', 'rarity', '등급'); const st = (v.match(/[★☆]/g) || []).length; const n = st || parseInt(v, 10); return n >= 1 && n <= 6 ? n : 0; })(),
     };
   }).filter(Boolean);
@@ -260,6 +261,26 @@ function tickClock(){
   $('#dateWeek').textContent = DOW_EN[t.dow];
   $('#clock').textContent = `${t.hh}:${t.mi}:${t.ss}`;
 }
+
+/* 얼굴 기준 맞추기: 시트 '얼굴' 칸(x%, y%, 얼굴 폭%)을 기준으로 얼굴 크기·위치를 상자마다 똑같이 맞춤.
+   ax, ay = 상자 안에서 얼굴 중심이 올 위치(0~1), fw = 얼굴 폭(상자 너비 대비), fh = 얼굴 폭(상자 높이 대비, 둘 중 작은 쪽 사용) */
+const FACE_DEFAULT = (CFG.FACE_DEFAULT || [55, 20, 6]);
+function faceHTML(o, cls, ax, ay, fw, fh){
+  const f = o && o.face ? [o.face[0], o.face[1], o.face[2] || FACE_DEFAULT[2]] : FACE_DEFAULT;
+  return `<img class="ff ${cls || ''}" src="${esc((o && o.img) || PLACEHOLDER)}" alt="" data-f="${f.join(',')}" data-a="${ax},${ay},${fw},${fh || 0}" onload="RI_FACE(this)" onerror="this.onerror=null;this.src='${PLACEHOLDER}'">`;
+}
+function faceFit(img){
+  const box = img.parentElement; if (!box || !img.naturalWidth) return;
+  const W = box.clientWidth, H = box.clientHeight; if (!W || !H) return;
+  if (/silhouette\.svg$/.test(img.src)) { Object.assign(img.style, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', objectFit: 'contain', objectPosition: '50% 100%', maxWidth: 'none' }); return; }
+  const [fx, fy, fs] = img.dataset.f.split(',').map(Number), [ax, ay, fw, fh] = img.dataset.a.split(',').map(Number);
+  const face = Math.min(fw * W, fh ? fh * H : Infinity);           // 얼굴 폭(px)
+  const iw = face / (fs / 100), ih = iw * img.naturalHeight / img.naturalWidth;
+  Object.assign(img.style, { position: 'absolute', width: iw + 'px', height: ih + 'px', maxWidth: 'none', objectFit: 'fill',
+    left: (ax * W - fx / 100 * iw) + 'px', top: (ay * H - fy / 100 * ih) + 'px' });
+}
+window.RI_FACE = faceFit;
+let faceT; window.addEventListener('resize', () => { clearTimeout(faceT); faceT = setTimeout(() => document.querySelectorAll('img.ff').forEach(faceFit), 120); });
 
 /* 전신 이미지 맞추기: 이미지 안의 기준 영역(CROP, %)이 상자 안에 잘리지 않고 꽉 차게 들어오도록 크기·위치를 계산.
    영역 밖 부분(날개, 무기 등)은 공간이 있는 만큼 함께 보이고 화면 가장자리에서 자연스럽게 잘립니다. */
@@ -1282,7 +1303,7 @@ function renderShop(body){
   <div class="shop">
     <div class="shop-head">
       <div class="shop-title"><span class="seal">상시<br>영업</span><div><b>${esc(CFG.SHOP_NAME || '클로저의 상시 편의점')}</b><small>CLOSURE'S 24H STORE</small></div></div>
-      <p class="shop-note">${esc(CFG.SHOP_NOTE || '1 LMD = 700원을 상정했으며, 지역 및 운송 과정의 차이 때문에 지구의 물가와는 약간의 차이가 있음을 고지드립니다.')}</p>
+      <p class="shop-note">${esc(CFG.SHOP_NOTE || '1 LMD = 700원을 상정했으며, 지역 및 운송 과정의 차이 때문에 지구의 물가와는 약간의 차이가 있음을 고지드립니다.')}<br>${esc(CFG.SHOP_IMAGE_NOTE || '모든 이미지는 무료/유료 배포되는 이미지를 사용했습니다.')}</p>
       <button class="cart-btn" id="cartOpen"><span class="ci">🛒</span>장바구니<b class="js-cart-n"></b></button>
       <div class="shop-wallet">${LMD}<div><small>보유 LMD</small><b class="js-lmd">${WALLET.get().toLocaleString()}</b></div></div>
     </div>
@@ -1841,7 +1862,7 @@ function renderRecruit(body){
   body.innerHTML = `
   <div class="recruit">
     <div class="banner">
-      ${op ? `<img class="bn-art" src="${esc(op.img || PLACEHOLDER)}" alt="" onerror="this.src='${PLACEHOLDER}'">` : ''}
+      ${op ? `<div class="bn-art">${faceHTML(op, '', 0.5, 0.26, 0.2, 0.15)}</div>` : ''}
       <div class="bn-shade"></div>
       <div class="bn-text">
         <small>HEADHUNTING · PICK UP</small>
@@ -1861,7 +1882,7 @@ function renderRecruit(body){
       <div class="panel-h"><b>보유 오퍼레이터</b><small>COLLECTION · ${owned}/${DB.ops.length}</small></div>
       <div class="rc-grid">${DB.ops.slice().sort((a, b) => rarityOf(b) - rarityOf(a)).map(o => `
         <div class="rc-item r${rarityOf(o)} ${col[o.name] ? 'have' : ''}">
-          <span class="ri-img"><img src="${esc(o.img || PLACEHOLDER)}" alt="" loading="lazy" onerror="this.src='${PLACEHOLDER}'"></span>
+          <span class="ri-img">${faceHTML(o, '', 0.5, 0.52, 0.42)}</span>
           <span class="ri-st">${stars(rarityOf(o))}</span><b>${esc(o.name)}</b>
           <small>${col[o.name] ? `${col[o.name]}회 획득` : '미획득'}</small>
         </div>`).join('')}</div>
@@ -1920,7 +1941,7 @@ function gachaShow(res, body, replay, isNew = []){
       <div class="g-cards">${res.map((o, i) => `
         <div class="g-card r${rarityOf(o)}" style="--d:${i * 0.08}s">
           <div class="gc-glow"></div>
-          <img src="${esc(o.img || PLACEHOLDER)}" alt="" onerror="this.src='${PLACEHOLDER}'">
+          <div class="gc-art">${faceHTML(o, '', 0.5, 0.16, 0.3)}</div>
           <div class="gc-st">${stars(rarityOf(o))}</div>
           ${isNew[i] ? '<div class="gc-new">NEW</div>' : ''}
           <div class="gc-bot"><b>${esc(o.name)}</b><small>${esc(o.job || 'OPERATOR')}</small></div>
@@ -1954,7 +1975,7 @@ function gachaShow(res, body, replay, isNew = []){
 /* ======================= BOOT ======================= */
 async function boot(){
   document.title = `${CFG.SITE_TITLE} · TERMINAL`;
-  $('#splashTitle').textContent = CFG.SITE_TITLE;
+  $('#splashTitle').textContent = CFG.SPLASH_TITLE || CFG.SITE_TITLE;
   $('#splashSub').textContent = CFG.SITE_SUB;
   $('#siteTitle').textContent = CFG.SITE_TITLE;
 
