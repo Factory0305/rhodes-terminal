@@ -103,14 +103,35 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .d-main{font:500 28px var(--f-en);letter-spacing:.06em}
 .d-sub{display:flex;flex-direction:column;font:12px var(--f-en);letter-spacing:.15em;color:#aeb3ba;line-height:1.25}
 .d-sub span:first-child{color:var(--accent)}
-.tb-stats{margin-left:auto;display:flex;gap:4px;padding:0 54px 8px 0;align-items:center}
-.tb-stats div{
-  display:flex;flex-direction:column;align-items:flex-end;padding:4px 14px;
-  background:rgba(255,255,255,.06);border-left:3px solid var(--cyan);line-height:1.05
+.bgm{
+  margin-left:auto;margin-right:46px;margin-bottom:8px;align-self:center;display:flex;align-items:center;gap:2px;
+  background:rgba(255,255,255,.06);border-left:3px solid var(--accent);padding:6px 12px 6px 6px;max-width:420px;min-width:0;
 }
-.tb-stats div:last-child{border-color:var(--accent)}
-.tb-stats small{font:10px var(--f-en);letter-spacing:.2em;color:#9ba0a8}
-.tb-stats b{font:500 20px var(--f-en)}
+.bgm-btn{width:30px;height:30px;display:grid;place-items:center;color:#cfd3d9;transition:color .2s,background .2s;flex:none}
+.bgm-btn svg{width:14px}
+.bgm-btn:hover{color:var(--ink);background:var(--accent)}
+.bgm-play{width:36px;height:36px;background:#fff;color:var(--ink);margin:0 2px}
+.bgm-play svg{width:16px}
+.bgm-play .i-pause{display:none}
+.bgm.playing .bgm-play .i-play{display:none}
+.bgm.playing .bgm-play .i-pause{display:block}
+.bgm-info{margin-left:10px;min-width:0;flex:1;line-height:1.15}
+.bgm-info small{display:flex;align-items:center;gap:6px;font:10px var(--f-en);letter-spacing:.25em;color:#9ba0a8}
+.bgm-title{overflow:hidden;white-space:nowrap;width:170px;font-size:13px;font-weight:700;color:#fff;
+  -webkit-mask:linear-gradient(90deg,#000 85%,transparent);mask:linear-gradient(90deg,#000 85%,transparent)}
+.bgm-title span{display:inline-block}
+.bgm.playing .bgm-title span.scroll{animation:marquee 12s linear infinite;padding-right:40px}
+@keyframes marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.bgm-eq{display:inline-flex;align-items:flex-end;gap:2px;height:9px}
+.bgm-eq i{width:2px;height:3px;background:var(--accent)}
+.bgm.playing .bgm-eq i{animation:eq .9s ease-in-out infinite}
+.bgm.playing .bgm-eq i:nth-child(2){animation-delay:-.3s}
+.bgm.playing .bgm-eq i:nth-child(3){animation-delay:-.6s}
+@keyframes eq{0%,100%{height:3px}50%{height:9px}}
+.bgm-vol{width:70px;margin-left:10px;accent-color:var(--accent);flex:none}
+.bgm.empty{opacity:.45}
+.bgm.empty .bgm-btn{pointer-events:none}
+.bgm-yt{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;left:-9999px}
 
 /* ======================= HOME ======================= */
 .home{
@@ -323,8 +344,6 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 
 /* ======================= WHITEBOARD ======================= */
 .wb-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:1280px;margin:0 auto 12px}
-.wb-tools .sw{width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 3px #fff,0 0 0 1px #999}
-.wb-tools .sw.on{box-shadow:inset 0 0 0 3px #fff,0 0 0 3px var(--ink)}
 .wb-tools .note{margin-left:auto;font-size:12px;color:var(--mute)}
 .wb-frame{
   max-width:1280px;margin:0 auto;padding:14px;
@@ -332,56 +351,69 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   box-shadow:0 14px 34px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.6);
   position:relative;
 }
-.wb-frame::after{ /* marker tray */
-  content:"";position:absolute;left:8%;right:8%;bottom:-12px;height:12px;
-  background:linear-gradient(180deg,#9ea2a8,#7f838a);box-shadow:0 4px 8px rgba(0,0,0,.2)
-}
+.wb-frame::after{content:"";position:absolute;left:8%;right:8%;bottom:-12px;height:12px;
+  background:linear-gradient(180deg,#9ea2a8,#7f838a);box-shadow:0 4px 8px rgba(0,0,0,.2)}
+.wb-scroll{overflow-x:auto;overflow-y:hidden}
 .wb-board{
-  position:relative;aspect-ratio:16/8.5;width:100%;overflow:hidden;
-  background:
-    radial-gradient(120% 80% at 20% 10%,rgba(255,255,255,1),rgba(244,246,247,1) 60%,rgba(232,235,238,1)),
-    #fafafa;
+  position:relative;aspect-ratio:16/9;width:100%;min-width:720px;overflow:hidden;container-type:inline-size;
+  background:radial-gradient(120% 80% at 20% 10%,#fff,#f4f6f7 60%,#e8ebee);
 }
-.wb-board::before{ /* faint ghost of erased marker */
-  content:"";position:absolute;inset:0;opacity:.35;pointer-events:none;
+.wb-board::before{content:"";position:absolute;inset:0;opacity:.35;pointer-events:none;
   background:
     radial-gradient(30% 8% at 30% 40%,rgba(120,130,140,.12),transparent 70%),
     radial-gradient(25% 6% at 70% 70%,rgba(120,130,140,.10),transparent 70%),
-    radial-gradient(20% 5% at 60% 20%,rgba(120,130,140,.10),transparent 70%);
-}
-.wb-note{
-  position:absolute;font-family:var(--f-hand);line-height:1.1;max-width:30%;
-  font-size:clamp(18px,2.2vw,32px);transform-origin:center;
-}
-.wb-note .by{display:block;font-size:.62em;opacity:.75;margin-top:2px;text-align:right}
-.wb-note.sticky{
-  background:#fff27a;color:#333!important;padding:14px 14px 10px;box-shadow:2px 6px 12px rgba(0,0,0,.18);
-  font-size:clamp(16px,1.8vw,26px);max-width:22%;
-}
-.wb-note.sticky::before{content:"";position:absolute;top:-8px;left:50%;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--red);box-shadow:0 2px 3px rgba(0,0,0,.3)}
-.wb-note.sticky.pink{background:#ffc7d6}
-.wb-note.sticky.blue{background:#c4e6ff}
+    radial-gradient(20% 5% at 60% 20%,rgba(120,130,140,.10),transparent 70%);}
+.wb-item{position:absolute;transform-origin:center;line-height:1.1}
+.wb-note{max-width:28%;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+.wb-note .by{display:block;font-size:.6em;opacity:.75;margin-top:.15em;text-align:right}
+.wb-sticker svg{display:block;width:100%;height:auto;
+  filter:drop-shadow(.25cqw 0 0 #fff) drop-shadow(-.25cqw 0 0 #fff) drop-shadow(0 .25cqw 0 #fff) drop-shadow(0 -.25cqw 0 #fff) drop-shadow(.2cqw .45cqw .4cqw rgba(0,0,0,.28))}
+.wb-sticker .by{position:absolute;left:50%;bottom:-1.2cqw;transform:translateX(-50%);font:.85cqw var(--f-ko);color:#555;white-space:nowrap;opacity:0;transition:opacity .2s}
+.wb-sticker:hover .by{opacity:1}
+.wb-item.fresh::after{content:"NEW";position:absolute;top:-1.3cqw;left:0;font:500 .75cqw var(--f-en);letter-spacing:.15em;background:var(--red);color:#fff;padding:.05cqw .4cqw;transform:rotate(-4deg)}
+.wb-item.ghost{outline:2px dashed var(--cyan);outline-offset:.5cqw;cursor:grab;z-index:5;background:rgba(35,180,230,.06);touch-action:none;user-select:none}
+.wb-item.ghost.drag{cursor:grabbing;outline-color:var(--accent)}
+.wb-item.ghost.empty .tx{opacity:.35}
+.wb-item.ghost::before{content:"✥ 끌어서 위치 정하기";position:absolute;bottom:100%;left:0;margin-bottom:.7cqw;font:600 .9cqw var(--f-ko);color:#fff;background:var(--cyan);padding:.15cqw .5cqw;white-space:nowrap;transform:none}
 .wb-doodle{position:absolute;pointer-events:none;opacity:.8}
-.wb-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.wb-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;z-index:6}
 .wb-canvas.off{pointer-events:none}
-.wb-date{position:absolute;right:2%;top:2%;font-family:var(--f-hand);font-size:clamp(18px,2vw,28px);color:#444}
+.wb-date{position:absolute;right:2%;top:2%;font-family:var(--f-hand);font-size:2.2cqw;color:#444}
 
-/* whiteboard post form */
-.wb-post{
-  max-width:1280px;margin:30px auto 0;display:grid;grid-template-columns:200px 1fr auto;gap:10px;align-items:center;
-  background:var(--panel);color:#fff;padding:16px 18px;
+/* compose */
+.wb-compose{
+  max-width:1280px;margin:30px auto 0;background:var(--panel);color:#fff;padding:18px 20px 20px;
+  display:flex;flex-direction:column;gap:12px;
   clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%);
 }
-.wb-post-h{grid-column:1/-1;display:flex;align-items:baseline;gap:10px}
-.wb-post-h b{font-weight:900}
-.wb-post-h small{font:11px var(--f-en);letter-spacing:.25em;color:#9ba0a8}
-.wb-post input{font:inherit;font-size:15px;padding:10px 12px;border:0;background:#f3f3f2;color:var(--ink);outline:none;border-left:4px solid var(--accent)}
-.wb-post .btn{background:var(--accent);color:var(--ink)}
-.wb-post .btn:hover{background:#fff}
-.wb-post .btn:disabled{opacity:.5}
-.wb-post-msg{grid-column:1/-1;font-size:12px;color:#aeb3ba}
-.wb-note.fresh::after{content:"NEW";position:absolute;top:-14px;left:0;font:10px var(--f-en);letter-spacing:.15em;background:var(--red);color:#fff;padding:1px 5px;transform:rotate(-4deg)}
-@media (max-width:640px){.wb-post{grid-template-columns:1fr}}
+.wb-tabs{display:flex;align-items:center;gap:4px;border-bottom:2px solid var(--accent);padding-bottom:0}
+.wb-tabs button{padding:8px 18px;font-weight:900;color:#9ba0a8;background:rgba(255,255,255,.05)}
+.wb-tabs button.on{background:var(--accent);color:var(--ink)}
+.wb-hint{margin-left:auto;font-size:12px;color:var(--cyan)}
+.wb-row{display:grid;grid-template-columns:56px 1fr;gap:10px;align-items:center}
+.wb-row>label{font-size:12px;color:#9ba0a8;font-weight:700}
+.wb-pane{display:flex;flex-direction:column;gap:12px}
+.wb-compose input[type=text],.wb-compose input:not([type]){font:inherit;font-size:15px;padding:10px 12px;border:0;background:#f3f3f2;color:var(--ink);outline:none;border-left:4px solid var(--accent);width:100%}
+.wb-opts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.wb-compose .sw{width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 3px var(--panel),0 0 0 1px #666;position:relative;overflow:hidden;cursor:pointer}
+.wb-compose .sw.on{box-shadow:inset 0 0 0 3px var(--panel),0 0 0 3px var(--accent)}
+.sw-custom{background:conic-gradient(red,orange,yellow,lime,cyan,blue,magenta,red)}
+.sw-custom input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.chip{padding:6px 12px;background:rgba(255,255,255,.08);color:#ddd;font-size:18px;line-height:1.1}
+#wbSizes .chip,#wbStSizes .chip{font-size:13px;font-family:var(--f-ko)}
+.chip.on{background:#fff;color:var(--ink)}
+.wb-stickers{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px;max-width:720px}
+.wb-stickers button{aspect-ratio:1;padding:6px;background:rgba(255,255,255,.08);transition:background .15s,transform .15s}
+.wb-stickers button:hover{transform:translateY(-2px)}
+.wb-stickers button.on{background:#fff;box-shadow:0 0 0 3px var(--accent)}
+.wb-stickers svg{width:100%;height:100%}
+#wbRot{max-width:240px;accent-color:var(--accent)}
+.wb-actions{display:flex;align-items:center;gap:12px;justify-content:flex-end}
+.wb-actions .btn{background:var(--accent);color:var(--ink);padding:12px 34px;font-size:16px}
+.wb-actions .btn:hover{background:#fff}
+.wb-actions .btn:disabled{opacity:.5}
+.wb-post-msg{margin-right:auto;font-size:12px;color:#aeb3ba}
+@media (max-width:640px){.wb-hint{display:none}.wb-actions{flex-direction:column;align-items:stretch}}
 
 /* ======================= ENCOUNTER ======================= */
 .enc{max-width:880px;margin:0 auto}
@@ -512,7 +544,11 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .tb-title small{display:none}
   .tb-date{padding:0 12px;gap:8px}
   .d-main{font-size:20px}
-  .tb-stats{display:none}
+  .bgm{margin-right:30px;padding:4px 6px 4px 4px}
+  .bgm-prev,.bgm-vol,.bgm-info small{display:none}
+  .bgm-info{margin-left:6px}
+  .bgm-title{width:90px;font-size:12px}
+  .tb-left{display:none}
   .home{grid-template-columns:1fr;padding:0 14px}
   .assist{height:62vh;min-height:380px}
   .assist-figure{inset:2% 0 0 0}
@@ -537,14 +573,14 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   .tile-wb{grid-column:1/3}
   .t-status{bottom:auto;top:16px;right:76px}
   .cal-ym{font-size:28px}
+  .page-title small{display:none}
+  .page-title b{font-size:18px;white-space:nowrap}
+  .wb-scroll::after{content:"← 보드를 옆으로 밀어서 볼 수 있어요 →";display:block;text-align:center;font-size:11px;color:#555;padding-top:8px}
   .cal-grid{gap:2px}
   .cal-cell .n{font-size:14px}
   .bday-chip::before{content:""}
   .cal-mini{left:auto;right:14px;top:auto;bottom:8px}
   .cal-mini b{display:none}
   .cal-mini i{font-size:40px}
-  .wb-board{aspect-ratio:3/4}
-  .wb-note{max-width:44%}
-  .wb-note.sticky{max-width:38%}
   .menu-row .v{font-size:26px}
 }

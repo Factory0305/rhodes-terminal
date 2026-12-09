@@ -24,6 +24,7 @@ window.RI_CONFIG = {
     cafeteria: '식당',
     events: '사건조우',
     ship: '함선지도',
+    bgm: 'BGM',
   },
 
   /* ---------- 화이트보드 낙서 저장 (구글 폼) ----------
@@ -31,10 +32,19 @@ window.RI_CONFIG = {
   WB_FORM_ACTION: 'https://docs.google.com/forms/d/e/1FAIpQLScWAFI9ePSlif913zMowctCP3j024yt_P5h1Q4K2EoFHqNxcA/formResponse',
   WB_FORM_ENTRIES: { author: 'entry.1875766082', text: 'entry.34358248', color: 'entry.2026228031' },
   WB_MAX_LENGTH: 60,          // 낙서 최대 글자 수
-  WB_DAILY_LIMIT: 5,          // 한 브라우저가 하루에 남길 수 있는 낙서 수
+  WB_DAILY_LIMIT: 10,         // 한 브라우저가 하루에 붙일 수 있는 낙서+스티커 수
+  WB_BOARD_MAX: 40,           // 오늘 붙은 것 중 보드에 보여 줄 최대 개수 (최근 것부터)
   // 데이터 시트의 시간대 (파일 → 설정 → 시간대). 폼 타임스탬프를 '오늘 쓴 글'로 판단할 때 씁니다.
   // 시트 시간대를 서울로 바꾸면 여기도 'Asia/Seoul'로 바꿔 주세요.
   SHEET_TIMEZONE: 'America/Los_Angeles',
+
+  /* ---------- BGM ----------
+     곡 목록은 아래 BGM 시트의 'BGM' 탭(제목, 주소)에서 관리합니다. 못 읽으면 data/bgm.csv 를 읽습니다.
+     주소에는 mp3/ogg 같은 음원 파일 주소, 또는 유튜브 링크를 넣을 수 있습니다. */
+  BGM_SHEET_ID: '1XScSi9TrxRbBj5oYtnGZfsVLTKWqc7PXwNkxn25_WnE',
+  BGM_AUTOPLAY: true,   // START 를 누르면 BGM 자동 재생 (브라우저 정책상 START 화면을 건너뛰면 직접 눌러야 재생)
+  BGM_VOLUME: 40,       // 처음 볼륨 (0~100). 방문자가 바꾼 볼륨은 그 브라우저에 기억됩니다.
+  BGM_SHUFFLE: false,   // 다음 곡을 랜덤으로
 
   // 이 값을 바꾸면 '매일 뽑히는 어시스턴트' 순서가 통째로 다시 섞입니다.
   SEED_SALT: 'rhodes-1102',
@@ -46,7 +56,7 @@ window.RI_CONFIG = {
   TTS_FALLBACK: false,
 
   // 화이트보드에 하루에 보이는 낙서 수 (오늘 새로 쓰인 낙서는 우선 표시)
-  WHITEBOARD_COUNT: 12,
+  WHITEBOARD_COUNT: 14,
 
   // 처음 접속 시 START 화면 보여주기
   SHOW_SPLASH: true,

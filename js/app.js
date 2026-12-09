@@ -10,10 +10,10 @@ const CFG = Object.assign({
   TIMEZONE: 'Asia/Seoul', OPERATOR_SHEET_URL: '', WHITEBOARD_SHEET_URL: '',
   SEED_SALT: 'rhodes', BIRTHDAY_ASSISTANT: false, TTS_FALLBACK: false,
   WHITEBOARD_COUNT: 12, SHOW_SPLASH: true, DATA_SHEET_ID: '',
-  SHEET_TABS: {}, WB_FORM_ACTION: '', WB_FORM_ENTRIES: {}, WB_MAX_LENGTH: 60, WB_DAILY_LIMIT: 5, SHEET_TIMEZONE: '',
+  SHEET_TABS: {}, WB_FORM_ACTION: '', WB_FORM_ENTRIES: {}, WB_MAX_LENGTH: 60, WB_DAILY_LIMIT: 10, WB_BOARD_MAX: 40, SHEET_TIMEZONE: '',
 }, window.RI_CONFIG || {});
 const TABS = Object.assign({ operators: '오퍼레이터', whiteboard: '화이트보드', whiteboardResponses: '설문지 응답 시트1',
-  cafeteria: '식당', events: '사건조우', ship: '함선지도' }, CFG.SHEET_TABS || {});
+  cafeteria: '식당', events: '사건조우', ship: '함선지도', bgm: 'BGM' }, CFG.SHEET_TABS || {});
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -146,11 +146,11 @@ async function getCSV(primary, local){
   if (!local) return [];
   try { return parseCSV(await getText(local)); } catch (e){ console.warn(e); return []; }
 }
-const sheetURL = tab => CFG.DATA_SHEET_ID
-  ? `https://docs.google.com/spreadsheets/d/${CFG.DATA_SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`
+const sheetURL = (tab, id = CFG.DATA_SHEET_ID) => id
+  ? `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`
   : '';
-async function getSheet(tab, fresh){
-  const url = sheetURL(tab);
+async function getSheet(tab, fresh, id){
+  const url = sheetURL(tab, id);
   if (!url) return [];
   try { return parseCSV(await getText(url, fresh)); } catch (e){ console.warn('시트 탭 로드 실패:', tab, e); return []; }
 }
@@ -201,16 +201,6 @@ function parseStamp(s){
   const q = tzParts(real, CFG.TIMEZONE);
   return `${q.year}-${q.month}-${q.day}`;
 }
-function normalizeNotes(rows, isResponse){
-  return rows.map(r => ({
-    author: col(r, '작성자', 'author', 'name'),
-    text: col(r, '내용', 'text', 'content').slice(0, 200),
-    color: col(r, '색상', 'color'),
-    day: isResponse ? parseStamp(col(r, '타임스탬프', 'timestamp')) : '',
-    user: !!isResponse,
-  })).filter(n => n.text);
-}
-
 const DB = { ops: [], wb: [], events: [], cafe: {}, ship: [] };
 let ASSIST = null;
 
@@ -249,8 +239,6 @@ function setImg(img, src){
 
 function renderHome(){
   const t = TODAY;
-  $('#statOnboard').textContent = DB.ops.length;
-  $('#statDay').textContent = dayOfYear(t.y, t.m, t.d);
   $('#miniMonth').textContent = pad(t.m);
   $('#miniDay').textContent = pad(t.d);
   $('#pageDate').textContent = `${disp(t.m, t.d)} ${DOW_EN[t.dow]}`;
@@ -321,7 +309,7 @@ function playVoice(idx){
   const a = $('#voice');
   const src = ASSIST.voices[idx] || (ASSIST.voices.length && ASSIST.lines.length <= 1 ? ASSIST.voices[0] : '');
   try { a.pause(); speechSynthesis?.cancel(); } catch (e){}
-  if (src){ a.src = src; a.currentTime = 0; a.play().catch(() => {}); return; }
+  if (src){ a.src = src; a.currentTime = 0; BGM.duck(true); a.onended = a.onpause = () => BGM.duck(false); a.play().catch(() => BGM.duck(false)); return; }
   if (CFG.TTS_FALLBACK && 'speechSynthesis' in window && ASSIST.lines[idx]){
     const u = new SpeechSynthesisUtterance(ASSIST.lines[idx]); u.lang = 'ko-KR'; speechSynthesis.speak(u);
   }
@@ -428,82 +416,196 @@ function bdayItem(o, days){
 }
 
 /* ======================= WHITEBOARD ======================= */
-const MARKER = { black:'#22252a', red:'#d8322a', blue:'#2459c9', green:'#1f8a4c', orange:'#e07a12', purple:'#7a3fc4' };
+const MARKER = { black:'#22252a', red:'#d8322a', blue:'#2459c9', green:'#1f8a4c', orange:'#e07a12', purple:'#7a3fc4', pink:'#e2558f', sky:'#2a9fd6' };
+const WB_FONTS = {
+  pen:    { name: '나눔펜',     css: "'Nanum Pen Script'", k: 1.15 },
+  gaegu:  { name: '개구',       css: "'Gaegu'",            k: 0.95 },
+  melody: { name: '하이멜로디', css: "'Hi Melody'",        k: 1.0 },
+  gamja:  { name: '감자꽃',     css: "'Gamja Flower'",     k: 0.95 },
+  poor:   { name: '푸어스토리', css: "'Poor Story'",       k: 0.95 },
+  dokdo:  { name: '독도',       css: "'East Sea Dokdo'",   k: 1.35 },
+};
+const WB_SIZES = { S: 0.75, M: 1, L: 1.45 };
+const NOTE_BASE = 2.0;     // cqw (보드 너비 대비 %)
+const STICKER_BASE = 8.5;  // cqw
+/* 스티커: 모두 이 사이트용 오리지널 도안 */
+const STICKERS = {
+  star:    { name: '별',       svg: '<path d="M50 6 63 35 95 38 71 60 78 92 50 75 22 92 29 60 5 38 37 35Z" fill="#ffcf1f"/><path d="M50 22 58 41 78 43 63 56 67 76 50 66" fill="#ffe680"/>' },
+  heart:   { name: '하트',     svg: '<path d="M50 90C14 64 4 44 12 26 20 9 42 8 50 26 58 8 80 9 88 26 96 44 86 64 50 90Z" fill="#ff5a7a"/><ellipse cx="30" cy="30" rx="8" ry="5" fill="#ffb3c2" transform="rotate(-35 30 30)"/>' },
+  cat:     { name: '고양이',   svg: '<path d="M14 30 18 6 40 22Q50 19 60 22L82 6 86 30Q96 48 88 68 74 90 50 90 26 90 12 68 4 48 14 30Z" fill="#9aa3ad"/><path d="M20 26 22 14 33 23Z M80 26 78 14 67 23Z" fill="#ffc2cf"/><circle cx="36" cy="52" r="5" fill="#22252a"/><circle cx="64" cy="52" r="5" fill="#22252a"/><path d="M46 62h8l-4 5Z" fill="#ff7f9a"/><path d="M50 67q-5 6-11 2M50 67q5 6 11 2" fill="none" stroke="#22252a" stroke-width="2.5" stroke-linecap="round"/>' },
+  paw:     { name: '발바닥',   svg: '<ellipse cx="50" cy="66" rx="24" ry="20" fill="#ff9ab0"/><ellipse cx="22" cy="40" rx="9" ry="12" fill="#ff9ab0"/><ellipse cx="40" cy="24" rx="9" ry="12" fill="#ff9ab0"/><ellipse cx="60" cy="24" rx="9" ry="12" fill="#ff9ab0"/><ellipse cx="78" cy="40" rx="9" ry="12" fill="#ff9ab0"/>' },
+  coffee:  { name: '커피',     svg: '<path d="M18 40h54v26q0 22-27 22T18 66Z" fill="#f3f3f2"/><path d="M72 48q18 0 16 13t-18 11" fill="none" stroke="#f3f3f2" stroke-width="8"/><path d="M22 44h46v8H22Z" fill="#7a4a2a"/><path d="M34 32q-6-8 0-14t0-14M48 32q-6-8 0-14t0-14" fill="none" stroke="#b9bcc2" stroke-width="4" stroke-linecap="round"/>' },
+  cake:    { name: '케이크',   svg: '<path d="M14 54h72v34H14Z" fill="#fff2d6"/><path d="M14 54h72v10q-9 8-18 0t-18 0-18 0-18 0Z" fill="#ff8fab"/><path d="M14 74h72v6H14Z" fill="#ff8fab"/><path d="M46 30h8v24h-8Z" fill="#7ec8ff"/><path d="M50 12q8 10 0 16-8-6 0-16Z" fill="#ffb020"/>' },
+  pudding: { name: '푸딩',     svg: '<path d="M26 34h48l10 46H16Z" fill="#ffd66b"/><path d="M26 34h48l2 10q-6 8-12 1-6 8-12 1-6 8-12 1-6 8-12 1-6 8-12-1Z" fill="#8a4b1f"/><path d="M10 82h80v8H10Z" fill="#dfe3e8"/><circle cx="50" cy="24" r="8" fill="#e23b3b"/>' },
+  good:    { name: 'GOOD',     svg: '<circle cx="50" cy="50" r="42" fill="#fff" stroke="#e0432c" stroke-width="6"/><circle cx="50" cy="50" r="33" fill="none" stroke="#e0432c" stroke-width="2"/><text x="50" y="58" text-anchor="middle" font-family="Oswald,sans-serif" font-weight="600" font-size="24" fill="#e0432c" transform="rotate(-12 50 50)">GOOD!</text>' },
+  check:   { name: '확인',     svg: '<circle cx="50" cy="50" r="42" fill="#3fbf6a"/><path d="M28 52 44 67 74 34" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>' },
+  warn:    { name: '주의',     svg: '<path d="M50 8 94 86H6Z" fill="#ffcf1f" stroke="#22252a" stroke-width="5" stroke-linejoin="round"/><path d="M50 34v24" stroke="#22252a" stroke-width="9" stroke-linecap="round"/><circle cx="50" cy="72" r="5" fill="#22252a"/>' },
+  bolt:    { name: '번개',     svg: '<path d="M58 4 18 56h26L36 96 82 40H56Z" fill="#ffcf1f"/><path d="M58 4 50 30h6Z" fill="#fff0a0"/>' },
+  flower:  { name: '꽃',       svg: '<g fill="#ffb3d1"><circle cx="50" cy="24" r="17"/><circle cx="76" cy="42" r="17"/><circle cx="66" cy="72" r="17"/><circle cx="34" cy="72" r="17"/><circle cx="24" cy="42" r="17"/></g><circle cx="50" cy="50" r="13" fill="#ffd34d"/>' },
+  music:   { name: '음표',     svg: '<path d="M38 16 82 8v56" fill="none" stroke="#2459c9" stroke-width="8" stroke-linejoin="round"/><path d="M38 16v60" stroke="#2459c9" stroke-width="8"/><ellipse cx="28" cy="78" rx="14" ry="11" fill="#2459c9" transform="rotate(-20 28 78)"/><ellipse cx="72" cy="66" rx="14" ry="11" fill="#2459c9" transform="rotate(-20 72 66)"/>' },
+  moon:    { name: '쿨쿨',     svg: '<path d="M62 10A40 40 0 1 0 90 66 32 32 0 0 1 62 10Z" fill="#7a8cff"/><text x="64" y="36" font-family="Oswald,sans-serif" font-weight="600" font-size="18" fill="#22252a">z</text><text x="76" y="22" font-family="Oswald,sans-serif" font-weight="600" font-size="13" fill="#22252a">z</text>' },
+  sparkle: { name: '반짝',     svg: '<path d="M50 4Q56 44 96 50 56 56 50 96 44 56 4 50 44 44 50 4Z" fill="#7fd8ff"/><path d="M80 10q2 9 10 10-8 2-10 10-2-8-10-10 8-1 10-10Z" fill="#ffcf1f"/>' },
+  ribbon:  { name: '리본',     svg: '<path d="M50 46 12 24v44Z M50 46 88 24v44Z" fill="#e0432c"/><path d="M44 52 30 94l14-8 6 10 4-44Z M56 52l14 42-14-8-6 10" fill="#c4321e"/><circle cx="50" cy="46" r="11" fill="#ff6a50"/>' },
+};
+const stickerSVG = k => `<svg viewBox="0 0 100 100" aria-hidden="true">${(STICKERS[k] || STICKERS.star).svg}</svg>`;
+
+/* 색상 칸에 함께 저장되는 꾸미기 정보:  v2;type=note;c=red;f=pen;s=M;x=12.3;y=40.5;r=-4  */
+function parseMeta(raw){
+  const s = String(raw || '').trim();
+  const m = {};
+  if (!/^v2;/.test(s)){ m.c = s; return m; }
+  s.slice(3).split(';').forEach(kv => { const i = kv.indexOf('='); if (i > 0) m[kv.slice(0, i).trim()] = kv.slice(i + 1).trim(); });
+  return m;
+}
+function buildMeta(o){
+  return 'v2;' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `${k}=${v}`).join(';');
+}
+const clampNum = (v, lo, hi) => { const n = parseFloat(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null; };
+function safeColor(c, fallback){
+  c = String(c || '').toLowerCase();
+  if (MARKER[c]) return MARKER[c];
+  if (/^#[0-9a-f]{6}$/.test(c)) return c;
+  return fallback;
+}
+function normalizeNotes(rows, isResponse){
+  return rows.map(r => {
+    const meta = parseMeta(col(r, '색상', 'color'));
+    const type = meta.type === 'sticker' && STICKERS[meta.k] ? 'sticker' : 'note';
+    return {
+      type,
+      author: col(r, '작성자', 'author', 'name').slice(0, 12),
+      text: col(r, '내용', 'text', 'content').slice(0, 200),
+      color: meta.c || '',
+      font: WB_FONTS[meta.f] ? meta.f : '',
+      size: WB_SIZES[meta.s] ? meta.s : '',
+      x: clampNum(meta.x, 0, 96), y: clampNum(meta.y, 0, 94), rot: clampNum(meta.r, -30, 30),
+      k: meta.k,
+      day: isResponse ? parseStamp(col(r, '타임스탬프', 'timestamp')) : '',
+      user: !!isResponse,
+    };
+  }).filter(n => n.type === 'sticker' || n.text);
+}
+
 const DOODLES = [
-  // star, heart, arrow, circle, smiley, cat, spiral, exclamation
-  c => `<svg viewBox="0 0 60 60" width="60"><path d="M30 4 L37 23 L57 23 L41 35 L47 55 L30 43 L13 55 L19 35 L3 23 L23 23 Z" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/></svg>`,
-  c => `<svg viewBox="0 0 60 54" width="54"><path d="M30 50 C6 32 2 18 12 9 C20 2 28 8 30 14 C32 8 40 2 48 9 C58 18 54 32 30 50 Z" fill="none" stroke="${c}" stroke-width="2.6"/></svg>`,
-  c => `<svg viewBox="0 0 120 50" width="110"><path d="M4 36 C30 10 60 44 104 20 M92 10 L106 19 L94 32" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/></svg>`,
-  c => `<svg viewBox="0 0 120 70" width="120"><path d="M14 38 C10 14 98 4 108 30 C116 56 30 70 16 46 C10 36 30 22 50 20" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/></svg>`,
-  c => `<svg viewBox="0 0 60 60" width="56"><circle cx="30" cy="30" r="25" fill="none" stroke="${c}" stroke-width="2.5"/><circle cx="21" cy="24" r="2.5" fill="${c}"/><circle cx="39" cy="24" r="2.5" fill="${c}"/><path d="M18 36 Q30 48 42 36" fill="none" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/></svg>`,
-  c => `<svg viewBox="0 0 70 60" width="64"><path d="M12 22 L14 4 L26 16 Q35 13 44 16 L56 4 L58 22 Q64 34 56 46 Q35 60 14 46 Q6 34 12 22 Z" fill="none" stroke="${c}" stroke-width="2.4" stroke-linejoin="round"/><circle cx="25" cy="32" r="2.4" fill="${c}"/><circle cx="45" cy="32" r="2.4" fill="${c}"/><path d="M31 40 Q35 44 39 40 M2 34 H16 M2 40 H16 M54 34 H68 M54 40 H68" fill="none" stroke="${c}" stroke-width="2"/></svg>`,
-  c => `<svg viewBox="0 0 60 60" width="50"><path d="M30 30 m0 -3 a3 3 0 1 1 -3 3 a7 7 0 1 1 7 7 a11 11 0 1 1 -11 -11 a16 16 0 1 1 16 16" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"/></svg>`,
-  c => `<svg viewBox="0 0 40 70" width="26"><path d="M20 6 L18 46" stroke="${c}" stroke-width="5" stroke-linecap="round"/><circle cx="18" cy="60" r="4" fill="${c}"/></svg>`,
+  c => `<svg viewBox="0 0 60 60" width="100%"><path d="M30 4 L37 23 L57 23 L41 35 L47 55 L30 43 L13 55 L19 35 L3 23 L23 23 Z" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/></svg>`,
+  c => `<svg viewBox="0 0 60 54" width="100%"><path d="M30 50 C6 32 2 18 12 9 C20 2 28 8 30 14 C32 8 40 2 48 9 C58 18 54 32 30 50 Z" fill="none" stroke="${c}" stroke-width="2.6"/></svg>`,
+  c => `<svg viewBox="0 0 120 50" width="100%"><path d="M4 36 C30 10 60 44 104 20 M92 10 L106 19 L94 32" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/></svg>`,
+  c => `<svg viewBox="0 0 60 60" width="100%"><circle cx="30" cy="30" r="25" fill="none" stroke="${c}" stroke-width="2.5"/><circle cx="21" cy="24" r="2.5" fill="${c}"/><circle cx="39" cy="24" r="2.5" fill="${c}"/><path d="M18 36 Q30 48 42 36" fill="none" stroke="${c}" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+  c => `<svg viewBox="0 0 70 60" width="100%"><path d="M12 22 L14 4 L26 16 Q35 13 44 16 L56 4 L58 22 Q64 34 56 46 Q35 60 14 46 Q6 34 12 22 Z" fill="none" stroke="${c}" stroke-width="2.4" stroke-linejoin="round"/><circle cx="25" cy="32" r="2.4" fill="${c}"/><circle cx="45" cy="32" r="2.4" fill="${c}"/><path d="M31 40 Q35 44 39 40" fill="none" stroke="${c}" stroke-width="2"/></svg>`,
 ];
+
+/* 보드에 올라갈 항목 하나 만들기 */
+function wbItem(n, r, opts = {}){
+  const el = document.createElement('div');
+  if (n.type === 'sticker'){
+    const sz = STICKER_BASE * (WB_SIZES[n.size] || 1);
+    el.className = 'wb-item wb-sticker';
+    el.style.width = sz + 'cqw';
+    el.innerHTML = stickerSVG(n.k) + (n.author && !opts.ghost ? `<span class="by">${esc(n.author)}</span>` : '');
+  } else {
+    const font = WB_FONTS[n.font] || WB_FONTS[pick(Object.keys(WB_FONTS).slice(0, 2), r)];
+    const fs = NOTE_BASE * (WB_SIZES[n.size] || 1) * font.k;
+    const color = safeColor(n.color, pick(Object.values(MARKER).slice(0, 4), r));
+    el.className = 'wb-item wb-note';
+    el.style.cssText = `font-family:${font.css};font-size:${fs}cqw;color:${color}`;
+    const author = n.author || (n.user ? '익명' : (DB.ops.length ? pick(DB.ops, r).name : '익명'));
+    el.innerHTML = `<span class="tx">${esc(n.text || '')}</span>${opts.ghost ? '' : `<span class="by">— ${esc(author)}</span>`}`;
+  }
+  if (n.fresh) el.classList.add('fresh');
+  const rot = n.rot ?? (r() - .5) * 10;
+  el.style.left = n.x + '%'; el.style.top = n.y + '%';
+  el.style.transform = `rotate(${rot}deg)`;
+  return el;
+}
+
 let wbDraw = null;
+const wbState = { mode: 'note', color: 'black', font: 'pen', size: 'M', sticker: 'star', stSize: 'M', rot: 0, x: 38, y: 40 };
 function renderWhiteboard(body){
   const t = TODAY;
+  const canPost = !!CFG.WB_FORM_ACTION;
   body.innerHTML = `
     <div class="wb-tools">
-      <button class="btn sm" id="wbToggle">✎ 낙서하기</button>
-      ${Object.entries(MARKER).map(([k, v], i) => `<button class="sw ${i === 0 ? 'on' : ''}" data-c="${v}" style="background:${v}" aria-label="${k}"></button>`).join('')}
-      <button class="btn sm ghost" id="wbClear">지우기</button>
-      <span class="note">펜 낙서는 저장되지 않아요 · 글로 남긴 낙서는 모두에게 공개됩니다</span>
+      <button class="btn sm ghost" id="wbToggle">✎ 펜으로 그리기</button>
+      <button class="btn sm ghost" id="wbClear">펜 지우기</button>
+      <span class="note">펜 그림은 저장되지 않아요 · 붙인 낙서와 스티커는 모두에게 공개됩니다</span>
     </div>
-    <div class="wb-frame"><div class="wb-board" id="wbBoard">
+    <div class="wb-frame"><div class="wb-scroll"><div class="wb-board" id="wbBoard">
       <div class="wb-date">${t.m}/${t.d} (${DOW_KO[t.dow]})</div>
       <canvas class="wb-canvas off" id="wbCanvas"></canvas>
-    </div></div>
-    ${CFG.WB_FORM_ACTION ? `
-    <form class="wb-post" id="wbPost" autocomplete="off">
-      <div class="wb-post-h"><b>낙서 남기기</b><small>LEAVE A NOTE</small></div>
-      <input id="wbAuthor" maxlength="12" placeholder="이름 (비우면 익명)">
-      <input id="wbText" maxlength="${CFG.WB_MAX_LENGTH}" placeholder="화이트보드에 쓸 말 (최대 ${CFG.WB_MAX_LENGTH}자)" required>
-      <button class="btn" type="submit" id="wbSend">붙이기 ✎</button>
-      <p class="wb-post-msg" id="wbMsg">선택한 마커 색으로 써집니다. 다른 사람 화면에는 몇 분 뒤에 나타나요.</p>
+    </div></div></div>
+    ${canPost ? `
+    <form class="wb-compose" id="wbPost" autocomplete="off">
+      <div class="wb-tabs">
+        <button type="button" data-mode="note" class="on">✎ 낙서</button>
+        <button type="button" data-mode="sticker">★ 스티커</button>
+        <span class="wb-hint">보드 위 점선 미리보기를 끌어서 위치를 정하세요</span>
+      </div>
+      <div class="wb-row"><label>이름</label><input id="wbAuthor" maxlength="12" placeholder="비우면 익명" value="${esc(wbState.author || '')}"></div>
+      <div class="wb-pane" data-pane="note">
+        <div class="wb-row"><label>내용</label><input id="wbText" maxlength="${CFG.WB_MAX_LENGTH}" placeholder="화이트보드에 쓸 말 (최대 ${CFG.WB_MAX_LENGTH}자)"></div>
+        <div class="wb-row"><label>색상</label><div class="wb-opts" id="wbColors">
+          ${Object.entries(MARKER).map(([k, v]) => `<button type="button" class="sw" data-c="${k}" style="background:${v}" aria-label="${k}"></button>`).join('')}
+          <label class="sw sw-custom" title="직접 고르기"><input type="color" id="wbCustom" value="#3a3d43"></label>
+        </div></div>
+        <div class="wb-row"><label>폰트</label><div class="wb-opts" id="wbFonts">
+          ${Object.entries(WB_FONTS).map(([k, f]) => `<button type="button" class="chip" data-f="${k}" style="font-family:${f.css}">${f.name}</button>`).join('')}
+        </div></div>
+        <div class="wb-row"><label>크기</label><div class="wb-opts" id="wbSizes">
+          ${Object.keys(WB_SIZES).map(k => `<button type="button" class="chip" data-s="${k}">${{ S: '작게', M: '보통', L: '크게' }[k]}</button>`).join('')}
+        </div></div>
+      </div>
+      <div class="wb-pane" data-pane="sticker" hidden>
+        <div class="wb-row"><label>스티커</label><div class="wb-stickers" id="wbStickers">
+          ${Object.entries(STICKERS).map(([k, s]) => `<button type="button" data-k="${k}" title="${s.name}">${stickerSVG(k)}</button>`).join('')}
+        </div></div>
+        <div class="wb-row"><label>크기</label><div class="wb-opts" id="wbStSizes">
+          ${Object.keys(WB_SIZES).map(k => `<button type="button" class="chip" data-s="${k}">${{ S: '작게', M: '보통', L: '크게' }[k]}</button>`).join('')}
+        </div></div>
+      </div>
+      <div class="wb-row"><label>기울기</label><input type="range" id="wbRot" min="-20" max="20" value="0"></div>
+      <div class="wb-actions">
+        <p class="wb-post-msg" id="wbMsg">다른 사람 화면에는 몇 분 뒤에 나타나요. (하루 ${CFG.WB_DAILY_LIMIT}번)</p>
+        <button class="btn" type="submit" id="wbSend">붙이기</button>
+      </div>
     </form>` : ''}`;
 
   const board = $('#wbBoard', body);
+  const canvasEl = $('#wbCanvas', board);
+  const add = el => board.insertBefore(el, canvasEl);
   const r = rng('wb|' + t.key);
-  const notes = pickNotes(r);
-  const narrow = matchMedia('(max-width:520px)').matches;
-  const cols = narrow ? 2 : 4, rows = Math.max(2, Math.ceil(notes.length / cols));
-  const cells = shuffle([...Array(cols * rows).keys()], r);
-  const fonts = ["'Nanum Pen Script'", "'Gaegu'"];
+  const items = pickNotes(r);
 
-  notes.forEach((n, i) => {
-    const cell = cells[i];
-    const cx = cell % cols, cy = Math.floor(cell / cols);
-    const cw = 100 / cols, ch = 100 / rows;
-    const x = cx * cw + 1 + r() * cw * .12;
-    const y = cy * ch + 4 + r() * ch * .22;
-    const rot = (r() - .5) * 12;
-    const author = n.author || (n.user ? '익명' : (DB.ops.length ? pick(DB.ops, r).name : '익명'));
-    const text = n.text;
-    const colorKey = (n.color || '').toLowerCase();
-    const color = MARKER[colorKey] || (/^#[0-9a-f]{3,8}$/.test(colorKey) ? colorKey : pick(Object.values(MARKER).slice(0, 4), r));
-    const sticky = !n.fresh && r() < .22;
-    const el = document.createElement('div');
-    el.className = 'wb-note' + (sticky ? ' sticky ' + pick(['', 'pink', 'blue'], r) : '') + (n.fresh ? ' fresh' : '');
-    el.style.cssText = `left:${x}%;top:${y}%;max-width:${cw - 4}%;transform:rotate(${rot}deg);color:${color};font-family:${pick(fonts, r)}`;
-    el.innerHTML = `${esc(text)}<span class="by">— ${esc(author)}</span>`;
-    board.insertBefore(el, $('#wbCanvas', board));
+  // 위치가 없는 낙서는 격자에 흩뿌리기
+  const loose = items.filter(n => n.x == null || n.y == null);
+  const cols = 5, rows = Math.max(3, Math.ceil(loose.length / cols));
+  const cells = shuffle([...Array(cols * rows).keys()], r);
+  loose.forEach((n, i) => {
+    const c = cells[i % cells.length], cw = 100 / cols, ch = 100 / rows;
+    n.x = (c % cols) * cw + 1.5 + r() * cw * .15;
+    n.y = Math.floor(c / cols) * ch + 6 + r() * ch * .2;
+    n._loose = true;
+  });
+  items.forEach(n => {
+    const el = wbItem(n, r);
+    if (n.type === 'note') el.style.maxWidth = Math.min(n._loose ? 100 / cols - 3 : 30, 98 - n.x) + '%';
+    add(el);
   });
 
-  const nd = 3 + Math.floor(r() * 4);
+  const nd = 2 + Math.floor(r() * 3);
   for (let i = 0; i < nd; i++){
     const d = document.createElement('div');
     d.className = 'wb-doodle';
-    d.style.cssText = `left:${4 + r() * 86}%;top:${8 + r() * 78}%;transform:rotate(${(r() - .5) * 40}deg) scale(${.7 + r() * .7})`;
+    d.style.cssText = `left:${4 + r() * 86}%;top:${8 + r() * 78}%;width:${5 + r() * 4}cqw;transform:rotate(${(r() - .5) * 40}deg)`;
     d.innerHTML = pick(DOODLES, r)(pick(Object.values(MARKER).slice(0, 4), r));
-    board.insertBefore(d, $('#wbCanvas', board));
+    add(d);
   }
 
-  // local doodle canvas (not saved)
-  const cv = $('#wbCanvas', body), ctx = cv.getContext('2d');
-  let color = MARKER.black, drawing = false, last = null;
+  /* ---- 펜 (저장 안 됨) ---- */
+  const cv = canvasEl, ctx = cv.getContext('2d');
+  let drawing = false, last = null;
   const fit = () => {
     const rc = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    if (!rc.width) return;
     const img = cv.width ? ctx.getImageData(0, 0, cv.width, cv.height) : null;
     cv.width = rc.width * dpr; cv.height = rc.height * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -517,58 +619,110 @@ function renderWhiteboard(body){
   cv.onpointermove = e => {
     if (!drawing) return;
     const p = pos(e);
-    ctx.strokeStyle = color; ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = safeColor(wbState.color, MARKER.black); ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
     last = p;
   };
   cv.onpointerup = cv.onpointercancel = () => { drawing = false; };
   $('#wbToggle', body).onclick = e => {
-    const on = cv.classList.toggle('off');
-    e.currentTarget.textContent = on ? '✎ 낙서하기' : '✓ 낙서 중';
-    board.style.cursor = on ? '' : 'crosshair';
+    const off = cv.classList.toggle('off');
+    e.currentTarget.textContent = off ? '✎ 펜으로 그리기' : '✓ 펜 그리는 중 (다시 누르면 끝)';
+    e.currentTarget.classList.toggle('ghost', off);
   };
-  body.querySelectorAll('.sw').forEach(s => s.onclick = () => {
-    body.querySelectorAll('.sw').forEach(x => x.classList.remove('on'));
-    s.classList.add('on'); color = s.dataset.c;
-  });
   $('#wbClear', body).onclick = () => ctx.clearRect(0, 0, cv.width, cv.height);
 
+  /* ---- 붙이기 (낙서 / 스티커) ---- */
   const form = $('#wbPost', body);
-  if (form){
-    let markerKey = 'black';
-    body.querySelectorAll('.sw').forEach(s => s.addEventListener('click', () => {
-      markerKey = Object.keys(MARKER).find(k => MARKER[k] === s.dataset.c) || 'black';
-    }));
-    form.onsubmit = async e => {
+  if (!form) return;
+  const S = wbState;
+  let ghost = null;
+  const draft = () => S.mode === 'sticker'
+    ? { type: 'sticker', k: S.sticker, size: S.stSize, x: S.x, y: S.y, rot: S.rot }
+    : { type: 'note', text: $('#wbText', body).value.trim() || '여기에 써져요', color: S.color, font: S.font, size: S.size, x: S.x, y: S.y, rot: S.rot };
+  const drawGhost = () => {
+    if (ghost) ghost.remove();
+    ghost = wbItem(draft(), r, { ghost: true });
+    ghost.classList.add('ghost');
+    if (S.mode === 'note' && !$('#wbText', body).value.trim()) ghost.classList.add('empty');
+    add(ghost);
+    // 보드 밖으로 나가지 않게
+    const bw = board.clientWidth, bh = board.clientHeight;
+    const maxX = 100 - ghost.offsetWidth / bw * 100, maxY = 100 - ghost.offsetHeight / bh * 100;
+    S.x = Math.max(0, Math.min(S.x, maxX)); S.y = Math.max(0, Math.min(S.y, maxY));
+    ghost.style.left = S.x + '%'; ghost.style.top = S.y + '%';
+    ghost.onpointerdown = e => {
       e.preventDefault();
-      const msg = $('#wbMsg', body), btn = $('#wbSend', body);
-      const text = $('#wbText', body).value.trim().slice(0, CFG.WB_MAX_LENGTH);
-      const author = $('#wbAuthor', body).value.trim().slice(0, 12) || '익명';
-      if (!text) return;
-      const log = postLog();
-      if (log.n >= CFG.WB_DAILY_LIMIT){ msg.textContent = `오늘은 더 붙일 자리가 없어요. (하루 ${CFG.WB_DAILY_LIMIT}개)`; return; }
-      btn.disabled = true; msg.textContent = '붙이는 중…';
-      const fd = new URLSearchParams();
-      fd.append(CFG.WB_FORM_ENTRIES.author, author);
-      fd.append(CFG.WB_FORM_ENTRIES.text, text);
-      fd.append(CFG.WB_FORM_ENTRIES.color, markerKey);
-      try {
-        await fetch(CFG.WB_FORM_ACTION, { method: 'POST', mode: 'no-cors', body: fd });
-        log.n++; log.mine.push({ author, text, color: markerKey, day: TODAY.key, user: true });
-        savePostLog(log);
-        $('#wbText', body).value = '';
-        msg.textContent = '화이트보드에 붙였어요! 다른 사람 화면에는 몇 분 뒤에 나타나요.';
-        renderWhiteboard(body);
-        $('#wbMsg', body).textContent = '화이트보드에 붙였어요! 다른 사람 화면에는 몇 분 뒤에 나타나요.';
-      } catch (err){
-        msg.textContent = '전송에 실패했어요. 잠시 후 다시 시도해 주세요.';
-        btn.disabled = false;
-      }
+      const start = { px: e.clientX, py: e.clientY, x: S.x, y: S.y };
+      ghost.setPointerCapture(e.pointerId); ghost.classList.add('drag');
+      ghost.onpointermove = ev => {
+        S.x = Math.max(0, Math.min(maxX, start.x + (ev.clientX - start.px) / bw * 100));
+        S.y = Math.max(0, Math.min(maxY, start.y + (ev.clientY - start.py) / bh * 100));
+        ghost.style.left = S.x + '%'; ghost.style.top = S.y + '%';
+      };
+      ghost.onpointerup = ghost.onpointercancel = () => { ghost.onpointermove = null; ghost.classList.remove('drag'); };
     };
-  }
+  };
+  const mark = (wrap, attr, val) => wrap.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset[attr] === val));
+  const sync = () => {
+    form.querySelectorAll('.wb-tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
+    form.querySelectorAll('.wb-pane').forEach(p => p.hidden = p.dataset.pane !== S.mode);
+    mark($('#wbColors', body), 'c', S.color);
+    $('.sw-custom', body).classList.toggle('on', /^#/.test(S.color));
+    mark($('#wbFonts', body), 'f', S.font);
+    mark($('#wbSizes', body), 's', S.size);
+    mark($('#wbStickers', body), 'k', S.sticker);
+    mark($('#wbStSizes', body), 's', S.stSize);
+    $('#wbRot', body).value = S.rot;
+    drawGhost();
+  };
+  form.querySelectorAll('.wb-tabs button').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; sync(); });
+  $('#wbColors', body).querySelectorAll('button').forEach(b => b.onclick = () => { S.color = b.dataset.c; sync(); });
+  $('#wbCustom', body).oninput = e => { S.color = e.target.value; sync(); };
+  $('#wbFonts', body).querySelectorAll('button').forEach(b => b.onclick = () => { S.font = b.dataset.f; sync(); });
+  $('#wbSizes', body).querySelectorAll('button').forEach(b => b.onclick = () => { S.size = b.dataset.s; sync(); });
+  $('#wbStickers', body).querySelectorAll('button').forEach(b => b.onclick = () => { S.sticker = b.dataset.k; sync(); });
+  $('#wbStSizes', body).querySelectorAll('button').forEach(b => b.onclick = () => { S.stSize = b.dataset.s; sync(); });
+  $('#wbRot', body).oninput = e => { S.rot = +e.target.value; drawGhost(); };
+  $('#wbText', body).oninput = drawGhost;
+  $('#wbAuthor', body).oninput = e => { S.author = e.target.value; };
+  if (/^#/.test(S.color)) $('#wbCustom', body).value = S.color;
+  sync();
+  addEventListener('resize', () => { if (document.body.contains(board)) drawGhost(); });
+
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const msg = $('#wbMsg', body), btn = $('#wbSend', body);
+    const author = $('#wbAuthor', body).value.trim().slice(0, 12) || '익명';
+    const text = $('#wbText', body).value.trim().slice(0, CFG.WB_MAX_LENGTH);
+    if (S.mode === 'note' && !text){ msg.textContent = '내용을 먼저 써 주세요.'; $('#wbText', body).focus(); return; }
+    const log = postLog();
+    if (log.n >= CFG.WB_DAILY_LIMIT){ msg.textContent = `오늘은 더 붙일 자리가 없어요. (하루 ${CFG.WB_DAILY_LIMIT}번)`; return; }
+    const xy = { x: S.x.toFixed(1), y: S.y.toFixed(1), r: S.rot };
+    const meta = S.mode === 'sticker'
+      ? buildMeta({ type: 'sticker', k: S.sticker, s: S.stSize, ...xy })
+      : buildMeta({ type: 'note', c: S.color, f: S.font, s: S.size, ...xy });
+    const content = S.mode === 'sticker' ? `[스티커] ${STICKERS[S.sticker].name}` : text;
+    btn.disabled = true; msg.textContent = '붙이는 중…';
+    const fd = new URLSearchParams();
+    fd.append(CFG.WB_FORM_ENTRIES.author, author);
+    fd.append(CFG.WB_FORM_ENTRIES.text, content);
+    fd.append(CFG.WB_FORM_ENTRIES.color, meta);
+    try {
+      await fetch(CFG.WB_FORM_ACTION, { method: 'POST', mode: 'no-cors', body: fd });
+      log.n++; log.mine.push({ author, text: content, color: meta, day: TODAY.key });
+      savePostLog(log);
+      if (S.mode === 'note') $('#wbText', body).value = '';
+      S.x = Math.min(80, S.x + 4); S.y = Math.min(80, S.y + 6);
+      renderWhiteboard(body);
+      $('#wbMsg', body).textContent = '붙였어요! 다른 사람 화면에는 몇 분 뒤에 나타나요.';
+    } catch (err){
+      msg.textContent = '전송에 실패했어요. 잠시 후 다시 시도해 주세요.';
+      btn.disabled = false;
+    }
+  };
 }
-/* 오늘 보드에 올릴 낙서 고르기: 오늘 쓰인 글 우선 + 나머지는 날짜 시드로 랜덤 */
-const POST_KEY = 'ri_wb_posts_v1';
+/* 오늘 보드에 올릴 것 고르기: 오늘 붙인 것은 전부(최대 WB_BOARD_MAX) + 나머지는 날짜 시드로 랜덤 */
+const POST_KEY = 'ri_wb_posts_v2';
 function postLog(){
   try { const s = JSON.parse(localStorage.getItem(POST_KEY)); if (s && s.date === TODAY.key) return s; } catch (e){}
   return { date: TODAY.key, n: 0, mine: [] };
@@ -576,13 +730,14 @@ function postLog(){
 function savePostLog(s){ try { localStorage.setItem(POST_KEY, JSON.stringify(s)); } catch (e){} }
 function pickNotes(r){
   const all = DB.wb.slice();
-  // 내가 방금 쓴 글 중 아직 시트에 안 보이는 것은 로컬에서 바로 붙여 보여 줌
-  const mine = postLog().mine.filter(m => !all.some(n => n.user && n.text === m.text && n.author === m.author));
-  const today = all.filter(n => n.day === TODAY.key).concat(mine).reverse();
+  const mineRows = postLog().mine.map(m => ({ '작성자': m.author, '내용': m.text, '색상': m.color }));
+  const mine = normalizeNotes(mineRows, false).map(n => Object.assign(n, { day: TODAY.key, user: true }))
+    .filter(m => !all.some(n => n.user && n.text === m.text && n.author === m.author && n.day === TODAY.key));
+  const today = all.filter(n => n.day === TODAY.key).concat(mine).slice(-(CFG.WB_BOARD_MAX || 40))
+    .map(n => Object.assign({}, n, { fresh: true }));
   const rest = shuffle(all.filter(n => n.day !== TODAY.key), r);
-  const max = CFG.WHITEBOARD_COUNT;
-  const fresh = today.slice(0, Math.max(1, Math.ceil(max / 2))).map(n => Object.assign({}, n, { fresh: true }));
-  return shuffle(fresh.concat(rest.slice(0, max - fresh.length)), r);
+  const fill = Math.max(0, CFG.WHITEBOARD_COUNT - today.length);
+  return rest.slice(0, fill).map(n => Object.assign({}, n)).concat(today);
 }
 
 /* ======================= ENCOUNTER ======================= */
@@ -771,6 +926,86 @@ function openRoom(i){
   document.body.appendChild(m);
 }
 
+/* ======================= BGM ======================= */
+const BGM = (() => {
+  const KEY = 'ri_bgm_v1';
+  let tracks = [], idx = 0, playing = false, ducked = false, yt = null, ytReady = null, audio = new Audio();
+  let st = { idx: 0, vol: CFG.BGM_VOLUME };
+  try { Object.assign(st, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e){}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ idx, vol: st.vol })); } catch (e){} };
+  const el = () => $('#bgm');
+  const ytId = url => { const m = String(url).match(/(?:youtu\.be\/|v=|\/embed\/|\/shorts\/)([\w-]{11})/); return m ? m[1] : null; };
+  const isYT = t => !!ytId(t.url);
+  const vol = () => (ducked ? st.vol * 0.25 : st.vol);
+
+  function loadYT(){
+    if (ytReady) return ytReady;
+    ytReady = new Promise(res => {
+      window.onYouTubeIframeAPIReady = () => {
+        yt = new YT.Player('bgmYT', { width: 1, height: 1, playerVars: { playsinline: 1, controls: 0 },
+          events: { onReady: () => res(yt), onStateChange: e => { if (e.data === 0) next(); } } });
+      };
+      const sc = document.createElement('script'); sc.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(sc);
+    });
+    return ytReady;
+  }
+  function applyVol(){
+    audio.volume = vol() / 100;
+    if (yt && yt.setVolume) yt.setVolume(vol());
+  }
+  function setTitle(){
+    const t = tracks[idx], span = $('#bgmTitle');
+    if (!span) return;
+    const name = t ? (t.title || '이름 없는 곡') : 'BGM 없음';
+    span.textContent = name; span.classList.remove('scroll');
+    if (name.length > 12){ span.textContent = name + '   ·   ' + name; span.classList.add('scroll'); }
+    span.parentElement.title = name;
+  }
+  function ui(){ const b = el(); if (b){ b.classList.toggle('playing', playing); b.classList.toggle('empty', !tracks.length); } }
+  function stopAll(){ audio.pause(); if (yt && yt.pauseVideo) yt.pauseVideo(); }
+  async function play(){
+    if (!tracks.length) return;
+    const t = tracks[idx];
+    stopAll(); playing = true; ui(); setTitle();
+    if (isYT(t)){
+      const p = await loadYT();
+      if (!playing || tracks[idx] !== t) return;
+      applyVol();
+      p.loadVideoById(ytId(t.url));
+    } else {
+      if (audio.dataset.src !== t.url){ audio.src = t.url; audio.dataset.src = t.url; }
+      applyVol();
+      audio.play().catch(() => { playing = false; ui(); });
+    }
+  }
+  function pause(){ playing = false; stopAll(); ui(); }
+  function go(d){
+    if (!tracks.length) return;
+    idx = CFG.BGM_SHUFFLE && tracks.length > 2 && d > 0
+      ? (idx + 1 + Math.floor(Math.random() * (tracks.length - 1))) % tracks.length
+      : (idx + d + tracks.length) % tracks.length;
+    save(); setTitle();
+    if (playing) play();
+  }
+  function next(){ go(1); }
+  audio.addEventListener('ended', () => { tracks.length === 1 ? (audio.currentTime = 0, audio.play().catch(() => {})) : next(); });
+  audio.addEventListener('error', () => { if (playing && tracks.length > 1) setTimeout(next, 800); else { playing = false; ui(); } });
+
+  return {
+    init(list){
+      tracks = list; idx = Math.min(st.idx || 0, Math.max(0, tracks.length - 1));
+      setTitle(); ui();
+      const v = $('#bgmVol'); if (v){ v.value = st.vol; v.oninput = () => { st.vol = +v.value; applyVol(); save(); }; }
+      $('#bgmPlay') && ($('#bgmPlay').onclick = () => (playing ? pause() : play()));
+      $('#bgmNext') && ($('#bgmNext').onclick = () => go(1));
+      $('#bgmPrev') && ($('#bgmPrev').onclick = () => go(-1));
+      if (tracks.some(isYT)) loadYT();
+    },
+    play, pause,
+    duck(on){ ducked = on; applyVol(); },
+  };
+})();
+
 /* ======================= BOOT ======================= */
 async function boot(){
   document.title = `${CFG.SITE_TITLE} · TERMINAL`;
@@ -781,12 +1016,17 @@ async function boot(){
   const startBtn = $('#startBtn');
   startBtn.disabled = true;
 
-  const [ops, wb, wbRes, evRows, cafeRows, shipRows] = await Promise.all([
+  const [ops, wb, wbRes, evRows, cafeRows, shipRows, bgmRows] = await Promise.all([
     getCSV(sheetURL(TABS.operators) || CFG.OPERATOR_SHEET_URL, 'data/operators.csv'),
     getCSV(sheetURL(TABS.whiteboard) || CFG.WHITEBOARD_SHEET_URL, 'data/whiteboard.csv'),
     getSheet(TABS.whiteboardResponses, true),
     getSheet(TABS.events), getSheet(TABS.cafeteria), getSheet(TABS.ship),
+    getSheet(TABS.bgm, false, CFG.BGM_SHEET_ID || CFG.DATA_SHEET_ID),
   ]);
+  const toTracks = rows => rows.map(r => ({ title: col(r, '제목', 'title', '곡명'), url: col(r, '주소', 'url', '링크', 'link') })).filter(t => t.url);
+  let tracks = toTracks(bgmRows);
+  if (!tracks.length){ try { tracks = toTracks(parseCSV(await getText('data/bgm.csv'))); } catch (e){} }
+  BGM.init(tracks);
   DB.ops = normalizeOperators(ops);
   DB.wb = normalizeNotes(wb, false).concat(normalizeNotes(wbRes, true));
   const ev = rowsToEvents(evRows), sh = rowsToShip(shipRows), cf = rowsToCafe(cafeRows);
@@ -805,6 +1045,7 @@ async function boot(){
     tickClock(); setInterval(tickClock, 1000);
     renderHome();
     route();
+    if (withVoice && CFG.BGM_AUTOPLAY) BGM.play();
     if (withVoice && ASSIST) playVoice(0);
   };
 

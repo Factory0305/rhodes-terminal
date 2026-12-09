@@ -6,8 +6,8 @@
 <title>RHODES ISLAND · TERMINAL</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Oswald:wght@300;400;500;600&family=Nanum+Pen+Script&family=Gaegu:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261209b">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Oswald:wght@300;400;500;600&family=Nanum+Pen+Script&family=Gaegu:wght@400;700&family=Hi+Melody&family=Gamja+Flower&family=Poor+Story&family=East+Sea+Dokdo&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css?v=20261209d">
 </head>
 <body>
 
@@ -42,9 +42,16 @@
       <div class="d-main" id="dateMain">1102.01.01</div>
       <div class="d-sub"><span id="dateWeek">MON</span><span id="clock">00:00:00</span></div>
     </div>
-    <div class="tb-stats">
-      <div><small>ONBOARD</small><b id="statOnboard">0</b></div>
-      <div><small>DAY</small><b id="statDay">0</b></div>
+    <div class="bgm" id="bgm">
+      <button class="bgm-btn bgm-prev" id="bgmPrev" aria-label="이전 곡"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5 9 12l10 7Z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      <button class="bgm-btn bgm-play" id="bgmPlay" aria-label="BGM 재생"><svg class="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8Z" fill="currentColor"/></svg><svg class="i-pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg></button>
+      <button class="bgm-btn bgm-next" id="bgmNext" aria-label="다음 곡"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7Z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/></svg></button>
+      <div class="bgm-info">
+        <small><span class="bgm-eq" aria-hidden="true"><i></i><i></i><i></i></span>BGM</small>
+        <div class="bgm-title"><span id="bgmTitle">—</span></div>
+      </div>
+      <input class="bgm-vol" id="bgmVol" type="range" min="0" max="100" value="50" aria-label="BGM 볼륨">
+      <div id="bgmYT" class="bgm-yt" aria-hidden="true"></div>
     </div>
   </header>
 
@@ -133,7 +140,7 @@
 </div>
 
 <audio id="voice" preload="none"></audio>
-<script src="js/config.js?v=20261209b"></script>
-<script src="js/app.js?v=20261209b"></script>
+<script src="js/config.js?v=20261209d"></script>
+<script src="js/app.js?v=20261209d"></script>
 </body>
 </html>
