@@ -236,10 +236,16 @@ function tickClock(){
    영역 밖 부분(날개, 무기 등)은 공간이 있는 만큼 함께 보이고 화면 가장자리에서 자연스럽게 잘립니다. */
 const CROP = Object.assign({ x0: 29, y0: 11, x1: 82, y1: 76.4 }, CFG.IMAGE_CROP || {});
 const FITTED = new Set();
-function fitImg(img){
+function fitImg(img, guard){
   const box = img.parentElement;
   const run = () => {
-    const nw = img.naturalWidth, nh = img.naturalHeight, FW = box.clientWidth, FH = box.clientHeight;
+    const nw = img.naturalWidth, nh = img.naturalHeight, FW = box.clientWidth;
+    let FH = box.clientHeight;
+    // guard(대사창 등) 위쪽까지만 캐릭터 영역으로 사용 → UI에 가려지지 않게
+    if (guard && guard.offsetParent){
+      const gt = guard.getBoundingClientRect().top - box.getBoundingClientRect().top - 10;
+      if (gt > FH * 0.45) FH = Math.min(FH, gt);
+    }
     if (!nw || !FW) return;
     const c = /silhouette\.svg$/.test(img.src) ? { x0: 0, y0: 0, x1: 100, y1: 100 } : CROP;
     const RW = (c.x1 - c.x0) / 100 * nw, RH = (c.y1 - c.y0) / 100 * nh;
@@ -273,7 +279,7 @@ function renderHome(){
     fig.classList.add('loading');
     const img = $('#assistImg');
     setImg(img, ASSIST.img);
-    fitImg(img);
+    fitImg(img, $('#assistLine'));
     img.addEventListener('fitted', () => fig.classList.remove('loading'), { once: true });
     img.alt = ASSIST.name;
     $('#assistName').textContent = ASSIST.name;
