@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RHODES ISLAND · TERMINAL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Oswald:wght@300;400;500;600&family=Nanum+Pen+Script&family=Gaegu:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ============ SPLASH ============ -->
+<div id="splash" class="splash">
+  <svg class="splash-wire" viewBox="0 0 600 600" aria-hidden="true">
+    <g fill="none" stroke="currentColor" stroke-width="1.2">
+      <polygon points="300,40 540,190 470,500 130,500 60,190"/>
+      <polygon points="300,90 490,210 430,455 170,455 110,210"/>
+      <line x1="300" y1="40" x2="300" y2="300"/><line x1="540" y1="190" x2="300" y2="300"/>
+      <line x1="470" y1="500" x2="300" y2="300"/><line x1="130" y1="500" x2="300" y2="300"/>
+      <line x1="60" y1="190" x2="300" y2="300"/>
+    </g>
+  </svg>
+  <div class="splash-center">
+    <h1 class="logo"><span class="logo-line"></span><span id="splashTitle">로도스 아일랜드</span><span class="logo-line"></span></h1>
+    <div class="logo-sub">- <span id="splashSub">RHODES ISLAND</span> -</div>
+    <button id="startBtn" class="start-btn">START</button>
+    <div class="splash-load" id="splashLoad">LOADING DATA…</div>
+  </div>
+  <div class="splash-foot">FAN-MADE TERMINAL · NON-COMMERCIAL</div>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="app" class="app" hidden>
+  <header class="topbar">
+    <div class="tb-left">
+      <div class="tb-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="tb-title"><b id="siteTitle">로도스 아일랜드</b><small>TERMINAL · ONLINE</small></div>
+    </div>
+    <div class="tb-date">
+      <div class="d-main" id="dateMain">1102.01.01</div>
+      <div class="d-sub"><span id="dateWeek">MON</span><span id="clock">00:00:00</span></div>
+    </div>
+    <div class="tb-stats">
+      <div><small>ONBOARD</small><b id="statOnboard">0</b></div>
+      <div><small>DAY</small><b id="statDay">0</b></div>
+    </div>
+  </header>
+
+  <main class="home" id="home">
+    <section class="assist" id="assist">
+      <div class="assist-bgtext" id="assistBgText"></div>
+      <div class="assist-figure" id="assistFigure" role="button" tabindex="0" aria-label="어시스턴트에게 말 걸기">
+        <img id="assistImg" alt="">
+      </div>
+      <div class="assist-tag">
+        <small>TODAY'S ASSISTANT</small>
+        <b id="assistName">—</b>
+        <span id="assistClass"></span>
+      </div>
+      <div class="assist-line" id="assistLine">
+        <span class="who" id="assistLineWho"></span>
+        <p id="assistLineText"></p>
+      </div>
+      <div class="assist-hint">TAP TO TALK <span>♪</span></div>
+    </section>
+
+    <nav class="tiles" aria-label="메뉴">
+      <a class="tile tile-main" href="#/encounter">
+        <span class="t-ico">
+          <svg viewBox="0 0 48 48"><path d="M24 4 L44 24 L24 44 L4 24 Z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M24 14 v12 M24 31 v3" stroke="currentColor" stroke-width="3" stroke-linecap="square"/></svg>
+        </span>
+        <span class="t-ko">사건 조우</span>
+        <span class="t-en">ENCOUNTER</span>
+        <span class="t-status" id="encStatus">오늘 1회 남음</span>
+      </a>
+      <a class="tile tile-cal" href="#/calendar">
+        <span class="t-en">CALENDAR</span>
+        <span class="cal-mini"><b id="miniMonth">12</b><i id="miniDay">09</i></span>
+        <span class="t-ko">캘린더</span>
+      </a>
+      <a class="tile tile-map" href="#/map">
+        <span class="t-ico">
+          <svg viewBox="0 0 48 48"><path d="M4 30 h40 l-4 8 H8 Z M8 30 V20 h20 l4-6 h8 l4 16" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="14" cy="40" r="2.5" fill="currentColor"/><circle cx="24" cy="40" r="2.5" fill="currentColor"/><circle cx="34" cy="40" r="2.5" fill="currentColor"/></svg>
+        </span>
+        <span class="t-ko">함선 지도</span>
+        <span class="t-en">SHIP MAP</span>
+      </a>
+      <a class="tile tile-cafe" href="#/cafeteria">
+        <span class="t-ico">
+          <svg viewBox="0 0 48 48"><path d="M8 26 h32 a16 14 0 0 1 -32 0 Z M4 42 h40 M16 8 c-2 4 2 6 0 10 M24 6 c-2 4 2 6 0 12 M32 8 c-2 4 2 6 0 10" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
+        </span>
+        <span class="t-ko">구내 식당</span>
+        <span class="t-en">CAFETERIA</span>
+      </a>
+      <a class="tile tile-room" href="#/room">
+        <span class="t-ico">
+          <svg viewBox="0 0 48 48"><rect x="12" y="4" width="24" height="40" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="30" cy="25" r="2" fill="currentColor"/><path d="M4 44 h40" stroke="currentColor" stroke-width="2.2"/></svg>
+        </span>
+        <span class="t-ko">개인실</span>
+        <span class="t-en">QUARTERS</span>
+      </a>
+      <a class="tile tile-wb" href="#/whiteboard">
+        <span class="t-ico">
+          <svg viewBox="0 0 48 48"><rect x="4" y="6" width="40" height="28" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M10 26 c4-8 8 4 12-4 s6 2 10-6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 34 l-4 10 M32 34 l4 10" stroke="currentColor" stroke-width="2.2"/></svg>
+        </span>
+        <span class="t-ko">화이트보드</span>
+        <span class="t-en">WHITEBOARD</span>
+        <span class="t-sub" id="wbSub"></span>
+      </a>
+    </nav>
+
+    <a class="news" id="news" href="#/calendar">
+      <span class="news-tag" id="newsTag">NOTICE</span>
+      <span class="news-text" id="newsText"></span>
+    </a>
+  </main>
+
+  <section class="page" id="page" hidden>
+    <header class="page-head">
+      <a href="#/" class="page-back" aria-label="뒤로">
+        <svg viewBox="0 0 24 24"><path d="M15 4 L7 12 L15 20" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+      </a>
+      <a href="#/" class="page-home" aria-label="홈">
+        <svg viewBox="0 0 24 24"><path d="M3 11 L12 3 L21 11 M6 9 V21 H18 V9" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      </a>
+      <div class="page-title"><b id="pageTitle"></b><small id="pageEn"></small></div>
+      <div class="page-date" id="pageDate"></div>
+    </header>
+    <div class="page-body" id="pageBody"></div>
+  </section>
+</div>
+
+<audio id="voice" preload="none"></audio>
+<script src="js/config.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
