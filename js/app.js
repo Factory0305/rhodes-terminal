@@ -10,7 +10,7 @@ const CFG = Object.assign({
   TIMEZONE: 'Asia/Seoul', OPERATOR_SHEET_URL: '', WHITEBOARD_SHEET_URL: '',
   SEED_SALT: 'rhodes', BIRTHDAY_ASSISTANT: false, TTS_FALLBACK: false,
   WHITEBOARD_COUNT: 12, SHOW_SPLASH: true, DATA_SHEET_ID: '',
-  SHEET_TABS: {}, WB_FORM_ACTION: '', WB_FORM_ENTRIES: {}, WB_MAX_LENGTH: 60, WB_DAILY_LIMIT: 5,
+  SHEET_TABS: {}, WB_FORM_ACTION: '', WB_FORM_ENTRIES: {}, WB_MAX_LENGTH: 60, WB_DAILY_LIMIT: 5, SHEET_TIMEZONE: '',
 }, window.RI_CONFIG || {});
 const TABS = Object.assign({ operators: '오퍼레이터', whiteboard: '화이트보드', whiteboardResponses: '설문지 응답 시트1',
   cafeteria: '식당', events: '사건조우', ship: '함선지도' }, CFG.SHEET_TABS || {});
@@ -174,13 +174,32 @@ function rowsToCafe(rows){
   const g = (...k) => rows.map(r => col(r, ...k)).filter(Boolean);
   return { mains: g('메인', 'main'), soups: g('국', 'soup'), sides: g('반찬', 'side'), desserts: g('디저트', 'dessert'), notices: g('공지', 'notice') };
 }
+function tzParts(ms, tz){
+  const o = {}; new Intl.DateTimeFormat('en-US', { timeZone: tz, year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' }).formatToParts(new Date(ms)).forEach(p => o[p.type] = p.value);
+  return o;
+}
+/* 폼 타임스탬프(시트 시간대 기준) → 사이트 시간대 기준 날짜 키 */
 function parseStamp(s){
   s = String(s || '');
-  let m = s.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
-  if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
-  m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (m) return `${m[3]}-${pad(m[1])}-${pad(m[2])}`;
-  return '';
+  let y, mo, d, h = 0, mi = 0, se = 0;
+  let m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m){ [y, mo, d] = [+m[3], +m[1], +m[2]]; }
+  else if ((m = s.match(/^\s*(\d{4})\D+(\d{1,2})\D+(\d{1,2})/))){ [y, mo, d] = [+m[1], +m[2], +m[3]]; }
+  else return '';
+  const t = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (t){
+    h = +t[1]; mi = +t[2]; se = +(t[3] || 0);
+    const pm = /오후|PM/i.test(s), am = /오전|AM/i.test(s);
+    if (pm && h < 12) h += 12;
+    if (am && h === 12) h = 0;
+  }
+  const guess = Date.UTC(y, mo - 1, d, h, mi, se);
+  const p = tzParts(guess, CFG.SHEET_TIMEZONE || CFG.TIMEZONE);
+  const shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  const real = guess - (shown - guess);
+  const q = tzParts(real, CFG.TIMEZONE);
+  return `${q.year}-${q.month}-${q.day}`;
 }
 function normalizeNotes(rows, isResponse){
   return rows.map(r => ({

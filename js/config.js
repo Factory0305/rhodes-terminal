@@ -32,6 +32,9 @@ window.RI_CONFIG = {
   WB_FORM_ENTRIES: { author: 'entry.1875766082', text: 'entry.34358248', color: 'entry.2026228031' },
   WB_MAX_LENGTH: 60,          // 낙서 최대 글자 수
   WB_DAILY_LIMIT: 5,          // 한 브라우저가 하루에 남길 수 있는 낙서 수
+  // 데이터 시트의 시간대 (파일 → 설정 → 시간대). 폼 타임스탬프를 '오늘 쓴 글'로 판단할 때 씁니다.
+  // 시트 시간대를 서울로 바꾸면 여기도 'Asia/Seoul'로 바꿔 주세요.
+  SHEET_TIMEZONE: 'America/Los_Angeles',
 
   // 이 값을 바꾸면 '매일 뽑히는 어시스턴트' 순서가 통째로 다시 섞입니다.
   SEED_SALT: 'rhodes-1102',
