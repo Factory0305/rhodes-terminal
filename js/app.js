@@ -1048,6 +1048,27 @@ async function readSaveCode(code){
   if (!o || typeof o.d !== 'object') throw new Error('코드 내용이 비어 있어요.');
   return o;
 }
+/* 불러오기 병합: 하루 한 번 기록(사건 조우·헤드헌팅·운세·임무·업무·상점 재고·낙서 횟수·일일 LMD)은
+   지금 브라우저에 오늘 기록이 있으면 그것을 유지 → 예전 코드로 오늘 횟수를 되살릴 수 없음 */
+function mergeSaveData(inc){
+  const J = v => { try { return JSON.parse(v); } catch (e){ return null; } };
+  const out = {};
+  Object.keys(inc).filter(k => k.startsWith('ri_') && !SAVE_SKIP.includes(k)).forEach(k => out[k] = String(inc[k]));
+  for (let i = 0; i < localStorage.length; i++){
+    const k = localStorage.key(i); if (!k.startsWith('ri_') || SAVE_SKIP.includes(k)) continue;
+    const curRaw = localStorage.getItem(k), cur = J(curRaw), imp = J(out[k]);
+    if (cur && cur.date === TODAY.key) out[k] = curRaw;                       // 오늘 쓴 기록은 그대로
+    else if ((k === 'ri_wallet_v1' || k === COL_KEY) && cur && !imp) out[k] = curRaw;   // 코드에 없으면 지금 것 유지
+    else if (k === 'ri_wallet_v1' && cur && imp){                              // LMD는 코드 값, 오늘 용돈은 한 번만
+      if (cur.bonusDay === TODAY.key) imp.bonusDay = TODAY.key;
+      out[k] = JSON.stringify(imp);
+    } else if (k === COL_KEY && cur && imp){                                   // 보유 오퍼레이터는 합치기
+      Object.entries(cur).forEach(([n, c]) => { imp[n] = Math.max(imp[n] || 0, c); });
+      out[k] = JSON.stringify(imp);
+    }
+  }
+  return out;
+}
 function openSaveCode(){
   const ov = document.createElement('div'); ov.className = 'sg dc';
   ov.innerHTML = `<div class="sg-box">
@@ -1059,7 +1080,7 @@ function openSaveCode(){
         <div class="dc-row"><button class="btn" id="dcCopy">코드 복사</button><span id="dcInfo"></span></div></section>
       <section><h4>2. 코드로 불러오기</h4>
         <textarea id="dcIn" placeholder="RI1- 로 시작하는 코드를 붙여 넣으세요"></textarea>
-        <div class="dc-row"><button class="btn dark" id="dcLoad">불러오기</button><span id="dcMsg">불러오면 지금 이 브라우저의 기록은 코드 내용으로 바뀌어요.</span></div></section>
+        <div class="dc-row"><button class="btn dark" id="dcLoad">불러오기</button><span id="dcMsg">불러오면 지금 기록이 코드 내용으로 바뀌어요. 단, 오늘 이미 쓴 하루 한 번 기록(헤드헌팅·사건 조우·운세·임무·업무 등)은 되살아나지 않아요.</span></div></section>
     </div></div>`;
   document.body.appendChild(ov);
   const close = () => ov.remove();
@@ -1078,8 +1099,9 @@ function openSaveCode(){
       const keys = Object.keys(o.d).filter(k => k.startsWith('ri_'));
       const when = o.t ? new Date(o.t).toLocaleString('ko-KR') : '알 수 없음';
       if (!confirm(`${when}에 만든 코드예요. 기록 ${keys.length}개로 지금 기록을 바꿀까요?`)) return;
+      const merged = mergeSaveData(o.d);
       for (let i = localStorage.length - 1; i >= 0; i--){ const k = localStorage.key(i); if (k.startsWith('ri_') && !SAVE_SKIP.includes(k)) localStorage.removeItem(k); }
-      keys.forEach(k => localStorage.setItem(k, String(o.d[k])));
+      Object.entries(merged).forEach(([k, v]) => localStorage.setItem(k, v));
       msg.textContent = '불러왔어요. 새로고침합니다…';
       setTimeout(() => location.reload(), 600);
     } catch (e){ msg.textContent = '불러오지 못했어요: ' + (e.message || '코드를 확인해 주세요.'); msg.classList.add('err'); }
