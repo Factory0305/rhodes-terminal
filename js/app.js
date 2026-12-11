@@ -153,6 +153,7 @@ function normalizeOperators(rows){
         return { job, jobs, faction: fac, cls: [job, fac].filter(Boolean).join(' · ') || raw };
       })(),
       bday: parseBirthday(col(r, '생일', 'birthday')),
+      origin: col(r, '출신', '출신지', 'origin'),
       img: col(r, '전신이미지', '이미지', 'image', 'img'),
       voices: splitBar(col(r, '보이스', 'voice', 'voices')),
       lines: splitBar(col(r, '대사', 'lines', 'line')),
@@ -1797,7 +1798,7 @@ function openRoom(i){
       <div class="info">
         <small>${esc(o.en || 'OPERATOR')}</small>
         <h3>${esc(o.name)}</h3>
-        <div class="cls">${esc(o.cls || '')}${o.bday ? ` · 생일 ${o.bday.m}월 ${o.bday.d}일` : ''}</div>
+        <div class="cls">${esc(o.cls || '')}${o.origin ? ` · 출신 ${esc(o.origin)}` : ''}${o.bday ? ` · 생일 ${o.bday.m}월 ${o.bday.d}일` : ''}</div>
         <div class="stline">현재 상태 · ${esc(s.t)}</div>
         ${line ? `<blockquote>${esc(line)}</blockquote>` : ''}
       </div>
